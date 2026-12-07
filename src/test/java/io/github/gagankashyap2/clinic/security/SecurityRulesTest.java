@@ -42,7 +42,8 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /** Token validation, role rules and bad input, with locally signed tokens and a local key set. */
-@SpringBootTest
+// Pinned: log levels set by another test class otherwise carry over within the same JVM.
+@SpringBootTest(properties = "logging.level.org.springframework.web=INFO")
 @AutoConfigureMockMvc
 @ExtendWith(OutputCaptureExtension.class)
 class SecurityRulesTest {
