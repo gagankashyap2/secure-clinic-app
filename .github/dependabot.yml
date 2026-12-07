@@ -8,6 +8,18 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # The project stays on Java 21.
+      - dependency-name: eclipse-temurin
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # A new major version of PostgreSQL needs a data migration.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

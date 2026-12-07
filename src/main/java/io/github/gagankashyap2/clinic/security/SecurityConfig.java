@@ -1,0 +1,56 @@
+package io.github.gagankashyap2.clinic.security;
+
+import io.github.gagankashyap2.clinic.user.Role;
+import jakarta.servlet.DispatcherType;
+import java.time.Instant;
+import java.util.Objects;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtClaimNames;
+import org.springframework.security.oauth2.jwt.JwtClaimValidator;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.web.SecurityFilterChain;
+
+@Configuration
+class SecurityConfig {
+
+    // Boot adds validator beans to its signature, issuer, audience and timestamp checks. The timestamp
+    // check accepts a token without exp, so both claims are required here.
+    @Bean
+    OAuth2TokenValidator<Jwt> expiryRequired() {
+        return new JwtClaimValidator<Instant>(JwtClaimNames.EXP, Objects::nonNull);
+    }
+
+    @Bean
+    OAuth2TokenValidator<Jwt> subjectRequired() {
+        return new JwtClaimValidator<String>(JwtClaimNames.SUB, subject -> subject != null && !subject.isBlank());
+    }
+
+    @Bean
+    SecurityFilterChain apiSecurity(HttpSecurity http) {
+        JwtAuthenticationConverter jwtConverter = new JwtAuthenticationConverter();
+        jwtConverter.setJwtGrantedAuthoritiesConverter(new KeycloakRoleConverter());
+
+        String[] anyRole = {Role.PATIENT.name(), Role.DOCTOR.name(), Role.ADMIN.name()};
+        return http
+                // No cookies or sessions: callers authenticate with a bearer header, so CSRF cannot apply.
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(requests -> requests
+                        // Lets the original status (such as 400) through instead of turning it into 401.
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .requestMatchers("/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/me").hasAnyRole(anyRole)
+                        .requestMatchers(HttpMethod.POST, "/api/admin/users").hasRole(Role.ADMIN.name())
+                        .requestMatchers(HttpMethod.PUT, "/api/admin/users/{id}/enabled",
+                                "/api/admin/users/{id}/role").hasRole(Role.ADMIN.name())
+                        .anyRequest().denyAll())
+                .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtConverter)))
+                .build();
+    }
+}
