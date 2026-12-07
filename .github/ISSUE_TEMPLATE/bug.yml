@@ -1,0 +1,49 @@
+name: Bug report
+description: Report something that does not work as expected
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Do not report vulnerabilities here. Follow the
+        [security policy](https://github.com/gagankashyap2/secure-clinic-app/blob/main/SECURITY.md)
+        instead.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, Java and Docker versions
+    validations:
+      required: false
+  - type: checkboxes
+    id: data-confirmation
+    attributes:
+      label: Confirmation
+      options:
+        - label: This issue contains no real personal data or secrets
+          required: true
