@@ -1,4 +1,4 @@
-FROM eclipse-temurin:24.0.2_12-jdk-alpine AS build
+FROM eclipse-temurin:21.0.13_9-jdk-alpine AS build
 
 WORKDIR /workspace
 COPY .mvn/ .mvn/
@@ -6,7 +6,7 @@ COPY mvnw pom.xml ./
 COPY src/ src/
 RUN chmod +x mvnw && ./mvnw -B package -DskipTests
 
-FROM eclipse-temurin:22.0.2_9-jre-jammy AS runtime
+FROM eclipse-temurin:21.0.13_9-jre-jammy AS runtime
 
 WORKDIR /app
 RUN groupadd --system app && useradd --system --gid app --no-create-home app
