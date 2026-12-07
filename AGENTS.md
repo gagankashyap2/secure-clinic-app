@@ -27,4 +27,6 @@ Authentication, authorization, encryption, consent and audit code must have:
 - a separate review before merge
 
 ## Build and test
-No build exists yet. Add the exact `mvnw` commands here in the change that adds the scaffold.
+Run from the repository root (use `.\mvnw.cmd` on Windows).
+- `./mvnw verify`: compile, test and package
+- `./mvnw spring-boot:run`: start the app; health is at `/actuator/health`

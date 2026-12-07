@@ -1,0 +1,25 @@
+# Build output
+target/
+*.log
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+
+# Editors and OS
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+.DS_Store
+Thumbs.db
+
+# Maven Wrapper download
+.mvn/wrapper/maven-wrapper.jar
