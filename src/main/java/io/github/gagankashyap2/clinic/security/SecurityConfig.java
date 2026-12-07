@@ -15,6 +15,7 @@ import org.springframework.security.oauth2.jwt.JwtClaimNames;
 import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 
 @Configuration
 class SecurityConfig {
@@ -38,8 +39,11 @@ class SecurityConfig {
 
         String[] anyRole = {Role.PATIENT.name(), Role.DOCTOR.name(), Role.ADMIN.name()};
         return http
-                // No cookies or sessions: callers authenticate with a bearer header, so CSRF cannot apply.
-                .csrf(csrf -> csrf.disable())
+                // The API authenticates by bearer header only, never by cookie, so CSRF cannot apply to it.
+                // Anything outside /api stays protected; the cookie repository avoids server sessions.
+                .csrf(csrf -> csrf
+                        .ignoringRequestMatchers("/api/**")
+                        .csrfTokenRepository(new CookieCsrfTokenRepository()))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests
                         // Lets the original status (such as 400) through instead of turning it into 401.

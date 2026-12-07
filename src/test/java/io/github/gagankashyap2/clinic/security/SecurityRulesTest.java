@@ -84,6 +84,13 @@ class SecurityRulesTest {
     }
 
     @Test
+    void csrfProtectionIsSkippedOnlyForTheBearerApi() {
+        // Without a token the API answers 401, not a CSRF 403.
+        assertThat(mvc.post().uri("/api/admin/users")).hasStatus(401);
+        assertThat(mvc.post().uri("/not-the-api")).hasStatus(403);
+    }
+
+    @Test
     void garbageTokenIsRejected() {
         assertThat(getMe("not-a-token")).hasStatus(401);
     }
