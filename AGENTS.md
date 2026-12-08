@@ -28,5 +28,8 @@ Authentication, authorization, encryption, consent and audit code must have:
 
 ## Build and test
 Run from the repository root (use `.\mvnw.cmd` on Windows).
-- `./mvnw verify`: compile, test and package
-- `./mvnw spring-boot:run`: start the app; health is at `/actuator/health`
+- `./mvnw verify`: compile, test and package; needs Docker running
+- `./mvnw spring-boot:run`: start the app; health is at `/actuator/health`. Set
+  `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD` to a
+  reachable PostgreSQL database whose user may create tables and the `btree_gist` extension. The
+  compose database publishes no port to the host.

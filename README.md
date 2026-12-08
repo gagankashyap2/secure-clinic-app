@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/gagankashyap2/secure-clinic-app/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gagankashyap2/secure-clinic-app/actions/workflows/ci.yml)
 
-A clinic API for patient, doctor and admin roles, being built. Identity and roles (Phase 2) are
-built: Keycloak sign-in, deny-by-default role rules and admin user management. Appointments,
-clinical records, consent and the audit log are not built yet, so user and role changes are not
-audited. See the [plan](docs/PLAN.md).
+A clinic API for patient, doctor and admin roles, being built. Identity and roles (Phase 2) and
+appointments (Phase 3) are built: Keycloak sign-in, deny-by-default role rules, admin user
+management, appointment slots and bookings. Clinical records, consent and the audit log are not
+built yet, so nothing is audited. See the [plan](docs/PLAN.md).
 
 ## Quick start
 
@@ -32,7 +32,9 @@ Check the app at <http://localhost:8080/actuator/health>, the only endpoint open
 Keycloak is at <http://localhost:8081>. Both listen on this machine only, over plain HTTP, with
 Keycloak in development mode. This setup is not for deployment.
 
-PostgreSQL starts with the stack, but the app does not use it yet.
+The app stores slots and bookings in PostgreSQL and creates the tables with Flyway at start. The
+database keeps its data in a Docker volume, which remembers the password it was first created with:
+if `.env` is recreated later, the app can no longer sign in to the old database.
 
 ## Try the API
 
@@ -62,9 +64,41 @@ Creating a user returns a one-time password, shown only once. The new user must 
 Disabling a user ends their sessions. Disabling a user or changing a role takes full effect when
 their current access token expires.
 
+### Appointments
+
+| Request | Role | Input |
+|---|---|---|
+| `POST /api/slots` | doctor | `start`, `end` (such as `2030-01-31T09:00:00Z`) |
+| `DELETE /api/slots/{id}` | doctor | |
+| `GET /api/doctor/slots` | doctor | |
+| `GET /api/doctor/bookings` | doctor | |
+| `POST /api/bookings/{id}/accept`, `.../refuse` | doctor | |
+| `GET /api/slots` | patient | |
+| `POST /api/bookings` | patient | `slotId`, header `Idempotency-Key` (a UUID) |
+| `GET /api/bookings`, `GET /api/bookings/{id}` | patient | |
+| `POST /api/bookings/{id}/cancel` | patient | |
+
+- Slots last 15 to 120 minutes, start within 90 days and do not overlap for one doctor.
+- A slot has at most one requested or accepted booking. A patient has at most 3 of these for
+  appointments that have not ended.
+- A requested booking can be accepted, refused or cancelled; an accepted one can only be cancelled.
+- Nothing can be published, removed, booked, accepted, refused or cancelled once the slot has started.
+- A slot with a requested or accepted booking cannot be removed.
+- Repeating a successful booking request with the same key returns that booking with its current
+  status. A failed request does not use up the key.
+- Slots and bookings of other users answer 404, like missing ones.
+- Errors are problem details with the reason in `detail`: 400 invalid input, 409 conflict or limit,
+  422 key already used for another slot, 413 body over 16 KB, 503 no database connection.
+- Lists take `page` (from 0) and `size` (at most 50, the default). The slot lists show upcoming
+  slots; the booking lists show the latest appointments first. `GET /api/doctor/bookings` also takes
+  `status` (`REQUESTED`, `ACCEPTED`, `REFUSED` or `CANCELLED`).
+
+Not built: notifications, slot editing, recurring slots and rate limiting. Disabling a doctor does
+not remove their open slots, which stay bookable.
+
 ## Run tests
 
-With JDK 21 and Docker running (the tests start a real Keycloak):
+With JDK 21 and Docker running (the tests start a real PostgreSQL and a real Keycloak):
 
 ```bash
 ./mvnw verify

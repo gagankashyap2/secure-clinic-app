@@ -1,0 +1,39 @@
+package io.github.gagankashyap2.clinic.appointment;
+
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+
+interface BookingRepository extends JpaRepository<Booking, UUID> {
+
+    /** Makes one patient's booking requests take turns until the transaction ends. */
+    @Query(value = "select 1 from pg_advisory_xact_lock(hashtextextended(:patientId, 0))", nativeQuery = true)
+    int lockPatient(String patientId);
+
+    @EntityGraph(attributePaths = "slot")
+    Optional<Booking> findByPatientIdAndIdempotencyKey(UUID patientId, UUID idempotencyKey);
+
+    @EntityGraph(attributePaths = "slot")
+    Optional<Booking> findByIdAndPatientId(UUID id, UUID patientId);
+
+    @EntityGraph(attributePaths = "slot")
+    Optional<Booking> findByIdAndSlotDoctorId(UUID id, UUID doctorId);
+
+    @EntityGraph(attributePaths = "slot")
+    List<Booking> findByPatientIdOrderBySlotStartsAtDescIdAsc(UUID patientId, Pageable page);
+
+    @EntityGraph(attributePaths = "slot")
+    List<Booking> findBySlotDoctorIdAndStatusInOrderBySlotStartsAtDescIdAsc(UUID doctorId,
+            Collection<Booking.Status> statuses, Pageable page);
+
+    boolean existsBySlotAndStatusIn(Slot slot, Collection<Booking.Status> statuses);
+
+    long countByPatientIdAndStatusInAndSlotEndsAtAfter(UUID patientId, Collection<Booking.Status> statuses,
+            Instant now);
+}

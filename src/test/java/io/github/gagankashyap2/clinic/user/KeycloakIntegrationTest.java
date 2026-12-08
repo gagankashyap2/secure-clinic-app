@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import io.github.gagankashyap2.clinic.TestDatabase;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -86,6 +87,7 @@ class KeycloakIntegrationTest {
                 () -> issuer + "/protocol/openid-connect/certs");
         registry.add("clinic.keycloak.url", KeycloakIntegrationTest::keycloakUrl);
         registry.add("clinic.keycloak.client-secret", () -> SERVICE_SECRET);
+        TestDatabase.register(registry);
     }
 
     @Test
@@ -334,7 +336,18 @@ class KeycloakIntegrationTest {
                 "[GET] /api/me",
                 "[POST] /api/admin/users",
                 "[PUT] /api/admin/users/{id}/enabled",
-                "[PUT] /api/admin/users/{id}/role");
+                "[PUT] /api/admin/users/{id}/role",
+                "[POST] /api/slots",
+                "[GET] /api/slots",
+                "[DELETE] /api/slots/{id}",
+                "[GET] /api/doctor/slots",
+                "[GET] /api/doctor/bookings",
+                "[POST] /api/bookings",
+                "[GET] /api/bookings",
+                "[GET] /api/bookings/{id}",
+                "[POST] /api/bookings/{id}/cancel",
+                "[POST] /api/bookings/{id}/accept",
+                "[POST] /api/bookings/{id}/refuse");
     }
 
     @Test
