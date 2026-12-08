@@ -1,6 +1,5 @@
 package io.github.gagankashyap2.clinic.record;
 
-import io.github.gagankashyap2.clinic.record.ClinicalRecordCrypto.EncryptedField;
 import io.github.gagankashyap2.clinic.record.ClinicalRecordCrypto.Envelope;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -22,22 +21,14 @@ class Note extends EncryptedClinicalRecord {
     protected Note() {
     }
 
-    Note(UUID id, UUID patientId, UUID doctorId, UUID appointmentId, Instant createdAt, Envelope envelope) {
-        super(id, patientId, doctorId, appointmentId, createdAt, envelope);
-        updateFields(envelope);
+    Note(UUID id, UUID patientId, UUID doctorId, UUID appointmentId, UUID idempotencyKey, Instant createdAt,
+            Envelope envelope) {
+        super(id, patientId, doctorId, appointmentId, idempotencyKey, createdAt, envelope);
+        contentNonce = envelope.fields().get("content").nonce();
+        contentCiphertext = envelope.fields().get("content").ciphertext();
     }
 
     Envelope envelope() {
         return envelope(Map.of("content", new EncryptedField(contentNonce, contentCiphertext)));
-    }
-
-    @Override
-    void updateFields(Envelope envelope) {
-        EncryptedField content = envelope.fields().get("content");
-        if (content == null) {
-            throw new ClinicalRecordCryptoException();
-        }
-        contentNonce = content.nonce();
-        contentCiphertext = content.ciphertext();
     }
 }

@@ -11,6 +11,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -46,10 +47,11 @@ class ClinicalRecordController {
 
     @PostMapping(path = "/api/notes", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
-    ClinicalRecordService.CreatedRecord createNote(Authentication doctor, InputStream body) {
+    ClinicalRecordService.CreatedRecord createNote(Authentication doctor,
+            @RequestHeader("Idempotency-Key") UUID idempotencyKey, InputStream body) {
         NewNote request = read(body, NewNote.class);
-        return records.createNote(id(doctor), request == null ? null : request.patientId(),
-                request == null ? null : request.appointmentId(), request == null ? null : request.content());
+        return records.createNote(id(doctor), idempotencyKey, request.patientId(), request.appointmentId(),
+                request.content());
     }
 
     @GetMapping("/api/notes")
@@ -64,11 +66,11 @@ class ClinicalRecordController {
 
     @PostMapping(path = "/api/prescriptions", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
-    ClinicalRecordService.CreatedRecord createPrescription(Authentication doctor, InputStream body) {
+    ClinicalRecordService.CreatedRecord createPrescription(Authentication doctor,
+            @RequestHeader("Idempotency-Key") UUID idempotencyKey, InputStream body) {
         NewPrescription request = read(body, NewPrescription.class);
-        return records.createPrescription(id(doctor), request == null ? null : request.patientId(),
-                request == null ? null : request.appointmentId(), request == null ? null : request.medication(),
-                request == null ? null : request.dose(), request == null ? null : request.instructions());
+        return records.createPrescription(id(doctor), idempotencyKey, request.patientId(),
+                request.appointmentId(), request.medication(), request.dose(), request.instructions());
     }
 
     @GetMapping("/api/prescriptions")
@@ -81,12 +83,17 @@ class ClinicalRecordController {
         return records.prescriptionFor(id(patient), id);
     }
 
+    /** Parses the body here: the framework's parse errors quote the input and would reach the log. */
     private <T> T read(InputStream body, Class<T> type) {
         try {
-            return json.readValue(body, type);
+            T request = json.readValue(body, type);
+            if (request != null) {
+                return request;
+            }
         } catch (JacksonException invalid) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid request");
+            // Reported below, without the parser's message.
         }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid request");
     }
 
     private static UUID id(Authentication user) {

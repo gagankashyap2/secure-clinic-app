@@ -1,5 +1,6 @@
 package io.github.gagankashyap2.clinic.appointment;
 
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -8,6 +9,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 interface BookingRepository extends JpaRepository<Booking, UUID> {
@@ -25,8 +27,13 @@ interface BookingRepository extends JpaRepository<Booking, UUID> {
     @EntityGraph(attributePaths = "slot")
     Optional<Booking> findByIdAndSlotDoctorId(UUID id, UUID doctorId);
 
-    boolean existsByIdAndPatientIdAndSlotDoctorIdAndStatus(
-            UUID id, UUID patientId, UUID slotDoctorId, Booking.Status status);
+    /** Share-locked: a cancellation waits, and one already under way is waited for and then seen. */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("""
+            select b from Booking b
+            where b.id = :id and b.patientId = :patientId and b.status = ACCEPTED
+              and b.slot.doctorId = :doctorId and b.slot.startsAt <= :now and b.slot.endsAt >= :endedAfter""")
+    Optional<Booking> findForRecordWriting(UUID id, UUID patientId, UUID doctorId, Instant now, Instant endedAfter);
 
     @EntityGraph(attributePaths = "slot")
     List<Booking> findByPatientIdOrderBySlotStartsAtDescIdAsc(UUID patientId, Pageable page);

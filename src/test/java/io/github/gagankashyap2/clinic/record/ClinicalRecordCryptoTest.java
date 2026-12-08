@@ -5,81 +5,144 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.gagankashyap2.clinic.TestClinicalCrypto;
 import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import javax.crypto.SecretKey;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 class ClinicalRecordCryptoTest {
 
+    private final ClinicalRecordCrypto crypto = crypto(1, TestClinicalCrypto.keyBytes());
+    private final UUID recordId = UUID.randomUUID();
+    private final UUID patientId = UUID.randomUUID();
+
     @Test
-    void encryptsFieldsSeparatelyAndRejectsChangedAuthenticatedContext() {
-        ClinicalRecordCrypto crypto = new ClinicalRecordCrypto(1, TestClinicalCrypto.keyBytes(), new SecureRandom());
-        UUID recordId = UUID.randomUUID();
-        UUID patientId = UUID.randomUUID();
-        var envelope = crypto.encrypt(recordId, patientId, Map.of(
-                "content", "synthetic note",
-                "diagnosis", "synthetic diagnosis"));
+    void fieldsRoundTripAndEveryEncryptionUsesAFreshNonce() {
+        Map<String, String> fields = Map.of("medication", "same", "dose", "same", "instructions", "same");
+        List<String> nonces = new ArrayList<>();
+        for (int i = 0; i < 50; i++) {
+            var envelope = crypto.encrypt(RecordType.PRESCRIPTION, recordId, patientId, fields);
+            assertThat(crypto.decrypt(RecordType.PRESCRIPTION, recordId, patientId, envelope)).isEqualTo(fields);
+            nonces.add(hex(envelope.wrappedDek().nonce()));
+            envelope.fields().values().forEach(field -> nonces.add(hex(field.nonce())));
+            nonces.add(hex(crypto.rewrap(RecordType.PRESCRIPTION, recordId, patientId, 1,
+                    envelope.wrappedDek()).nonce()));
+        }
 
-        assertThat(crypto.decrypt(recordId, patientId, envelope))
-                .containsEntry("content", "synthetic note")
-                .containsEntry("diagnosis", "synthetic diagnosis");
-        assertThat(envelope.fields().get("content").nonce())
-                .isNotEqualTo(envelope.fields().get("diagnosis").nonce());
+        assertThat(nonces).hasSize(250).doesNotHaveDuplicates();
+    }
 
-        assertRejected(crypto, UUID.randomUUID(), patientId, envelope);
-        assertRejected(crypto, recordId, UUID.randomUUID(), envelope);
+    @Test
+    void wrappedDekRejectsAnotherTypeRecordPatientOrVersion() {
+        // Both versions hold the same key, so only the authenticated version can tell them apart.
+        byte[] key = TestClinicalCrypto.keyBytes().get(1);
+        ClinicalRecordCrypto same = crypto(1, Map.of(1, key, 2, key));
+        EncryptedField dek = same.encrypt(RecordType.NOTE, recordId, patientId, Map.of("content", "synthetic"))
+                .wrappedDek();
 
-        var wrongVersion = new ClinicalRecordCrypto.Envelope(2, envelope.wrappedDekNonce(),
-                envelope.wrappedDekCiphertext(), envelope.fields());
-        assertRejected(crypto, recordId, patientId, wrongVersion);
+        assertThat(same.unwrapDek(RecordType.NOTE, recordId, patientId, 1, dek)).isNotNull();
+        assertRejected(() -> same.unwrapDek(RecordType.PRESCRIPTION, recordId, patientId, 1, dek));
+        assertRejected(() -> same.unwrapDek(RecordType.NOTE, UUID.randomUUID(), patientId, 1, dek));
+        assertRejected(() -> same.unwrapDek(RecordType.NOTE, recordId, UUID.randomUUID(), 1, dek));
+        assertRejected(() -> same.unwrapDek(RecordType.NOTE, recordId, patientId, 2, dek));
+    }
 
-        var wrongField = new ClinicalRecordCrypto.Envelope(envelope.keyVersion(), envelope.wrappedDekNonce(),
-                envelope.wrappedDekCiphertext(), Map.of("moved-field", envelope.fields().get("content")));
-        assertRejected(crypto, recordId, patientId, wrongField);
+    /** With the right DEK in hand, the field layer still refuses a moved field. */
+    @Test
+    void fieldRejectsAnotherTypeRecordPatientOrName() {
+        var envelope = crypto.encrypt(RecordType.NOTE, recordId, patientId, Map.of("content", "synthetic"));
+        SecretKey dek = crypto.unwrapDek(RecordType.NOTE, recordId, patientId, 1, envelope.wrappedDek());
+        EncryptedField field = envelope.fields().get("content");
 
+        assertThat(crypto.decryptField(dek, RecordType.NOTE, recordId, patientId, "content", field))
+                .isEqualTo("synthetic");
+        assertRejected(() -> crypto.decryptField(
+                dek, RecordType.PRESCRIPTION, recordId, patientId, "content", field));
+        assertRejected(() -> crypto.decryptField(
+                dek, RecordType.NOTE, UUID.randomUUID(), patientId, "content", field));
+        assertRejected(() -> crypto.decryptField(
+                dek, RecordType.NOTE, recordId, UUID.randomUUID(), "content", field));
+        assertRejected(() -> crypto.decryptField(dek, RecordType.NOTE, recordId, patientId, "dose", field));
+    }
+
+    @Test
+    void changedCiphertextIsRejected() {
+        var envelope = crypto.encrypt(RecordType.NOTE, recordId, patientId, Map.of("content", "synthetic"));
         byte[] ciphertext = envelope.fields().get("content").ciphertext();
         ciphertext[0] ^= 1;
-        var changedCiphertext = new ClinicalRecordCrypto.Envelope(envelope.keyVersion(),
-                envelope.wrappedDekNonce(), envelope.wrappedDekCiphertext(),
-                Map.of("content", new ClinicalRecordCrypto.EncryptedField(
-                        envelope.fields().get("content").nonce(), ciphertext)));
-        assertRejected(crypto, recordId, patientId, changedCiphertext);
+        var changed = new ClinicalRecordCrypto.Envelope(envelope.keyVersion(), envelope.wrappedDek(),
+                Map.of("content", new EncryptedField(envelope.fields().get("content").nonce(), ciphertext)));
+
+        assertRejected(() -> crypto.decrypt(RecordType.NOTE, recordId, patientId, changed));
     }
 
     @Test
-    void oldRecordsDecryptAndRotateToTheActiveVersion() {
+    void rewrappingNeedsOnlyTheNewKekAfterwards() {
         Map<Integer, byte[]> keys = TestClinicalCrypto.keyBytes();
-        ClinicalRecordCrypto old = new ClinicalRecordCrypto(1, keys, new SecureRandom());
-        ClinicalRecordCrypto current = new ClinicalRecordCrypto(2, keys, new SecureRandom());
-        UUID recordId = UUID.randomUUID();
-        UUID patientId = UUID.randomUUID();
-        var original = old.encrypt(recordId, patientId, Map.of("content", "synthetic old record"));
+        var original = crypto.encrypt(RecordType.NOTE, recordId, patientId, Map.of("content", "synthetic old"));
+        EncryptedField dek = crypto(2, keys)
+                .rewrap(RecordType.NOTE, recordId, patientId, 1, original.wrappedDek());
+        var rotated = new ClinicalRecordCrypto.Envelope(2, dek, original.fields());
+        ClinicalRecordCrypto newKeyOnly = crypto(2, Map.of(2, keys.get(2)));
 
-        assertThat(current.decrypt(recordId, patientId, original))
-                .containsEntry("content", "synthetic old record");
-        var rotated = current.rotate(recordId, patientId, original);
-
-        assertThat(rotated.keyVersion()).isEqualTo(2);
-        assertThat(current.decrypt(recordId, patientId, rotated))
-                .containsEntry("content", "synthetic old record");
-        assertThat(new ClinicalRecordCrypto(2, Map.of(2, keys.get(2)), new SecureRandom())
-                        .decrypt(recordId, patientId, rotated))
-                .containsEntry("content", "synthetic old record");
-        assertRejected(new ClinicalRecordCrypto(2, Map.of(2, keys.get(2)), new SecureRandom()),
-                recordId, patientId, original);
+        assertThat(newKeyOnly.decrypt(RecordType.NOTE, recordId, patientId, rotated))
+                .containsEntry("content", "synthetic old");
+        assertRejected(() -> newKeyOnly.decrypt(RecordType.NOTE, recordId, patientId, original));
     }
 
     @Test
-    void activeKekMustBeConfigured() {
-        assertThatThrownBy(() -> new ClinicalRecordCrypto(
-                        2, Map.of(1, TestClinicalCrypto.keyBytes().get(1)), new SecureRandom()))
+    void unusableKeyringsAreRefusedWithoutQuotingThem() {
+        String key = TestClinicalCrypto.encodedVersionOneKey();
+        JsonMapper json = JsonMapper.builder().build();
+
+        assertThatThrownBy(() -> EnvironmentKeyProvider.fromJson(2, "{\"1\":\"" + key + "\"}", json))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("The active clinical KEK is not configured");
+        String shortKey = Base64.getEncoder().encodeToString(new byte[16]);
+        for (String keyring : new String[] {"", "{}", "{\"1\": " + key, "{\"one\":\"" + key + "\"}",
+                "{\"1\":\"" + key + "!\"}", "{\"1\":\"" + shortKey + "\"}"}) {
+            assertThatThrownBy(() -> EnvironmentKeyProvider.fromJson(1, keyring, json))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasNoCause()
+                    .message()
+                    .doesNotContain(key, shortKey);
+        }
     }
 
-    private static void assertRejected(ClinicalRecordCrypto crypto, UUID recordId, UUID patientId,
-            ClinicalRecordCrypto.Envelope envelope) {
-        assertThatThrownBy(() -> crypto.decrypt(recordId, patientId, envelope))
-                .isInstanceOf(ClinicalRecordCryptoException.class);
+    @Test
+    void everyClinicalDtoHidesItsContents() {
+        UUID id = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        Instant at = Instant.parse("2030-01-31T09:00:00Z");
+
+        for (Object dto : List.of(
+                new ClinicalRecordController.NewNote(id, other, "secret-content"),
+                new ClinicalRecordController.NewPrescription(id, other, "secret-medication", "secret-dose",
+                        "secret-instructions"),
+                new ClinicalRecordService.CreatedRecord(id, at),
+                new ClinicalRecordService.NoteView(id, at, "secret-content"),
+                new ClinicalRecordService.PrescriptionView(id, at, "secret-medication", "secret-dose",
+                        "secret-instructions"))) {
+            assertThat(dto.toString()).doesNotContain("secret", id.toString(), other.toString(), "2030");
+        }
+    }
+
+    private static ClinicalRecordCrypto crypto(int activeVersion, Map<Integer, byte[]> keys) {
+        return new ClinicalRecordCrypto(new EnvironmentKeyProvider(activeVersion, keys), new SecureRandom());
+    }
+
+    private static void assertRejected(ThrowingCallable decryption) {
+        assertThatThrownBy(decryption).isInstanceOf(ClinicalRecordCryptoException.class);
+    }
+
+    private static String hex(byte[] bytes) {
+        return HexFormat.of().formatHex(bytes);
     }
 }

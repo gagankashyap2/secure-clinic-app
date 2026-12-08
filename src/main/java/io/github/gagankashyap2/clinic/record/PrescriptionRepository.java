@@ -8,9 +8,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 interface PrescriptionRepository extends JpaRepository<Prescription, UUID> {
 
+    Optional<Prescription> findByDoctorIdAndIdempotencyKey(UUID doctorId, UUID idempotencyKey);
+
     Optional<Prescription> findByIdAndPatientId(UUID id, UUID patientId);
 
     List<Prescription> findByPatientIdOrderByCreatedAtDescIdAsc(UUID patientId, Pageable page);
-
-    List<Prescription> findByKeyVersionLessThan(int version, Pageable page);
 }

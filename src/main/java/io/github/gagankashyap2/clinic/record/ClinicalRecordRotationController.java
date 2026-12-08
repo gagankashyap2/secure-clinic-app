@@ -1,15 +1,10 @@
 package io.github.gagankashyap2.clinic.record;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 class ClinicalRecordRotationController {
-
-    record BatchResult(int rotated) {
-    }
 
     private final ClinicalRecordRotationService rotation;
 
@@ -17,9 +12,9 @@ class ClinicalRecordRotationController {
         this.rotation = rotation;
     }
 
+    /** Answers counts only: no record or patient reaches the admin. */
     @PostMapping("/api/admin/clinical-records/rotate")
-    @ResponseStatus(HttpStatus.OK)
-    BatchResult rotateNextBatch() {
-        return new BatchResult(rotation.rotateNextBatch());
+    ClinicalRecordRotationService.Result rotate() {
+        return rotation.rotate();
     }
 }

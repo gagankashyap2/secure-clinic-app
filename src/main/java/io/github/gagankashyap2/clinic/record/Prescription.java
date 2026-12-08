@@ -1,6 +1,5 @@
 package io.github.gagankashyap2.clinic.record;
 
-import io.github.gagankashyap2.clinic.record.ClinicalRecordCrypto.EncryptedField;
 import io.github.gagankashyap2.clinic.record.ClinicalRecordCrypto.Envelope;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -34,9 +33,15 @@ class Prescription extends EncryptedClinicalRecord {
     protected Prescription() {
     }
 
-    Prescription(UUID id, UUID patientId, UUID doctorId, UUID appointmentId, Instant createdAt, Envelope envelope) {
-        super(id, patientId, doctorId, appointmentId, createdAt, envelope);
-        updateFields(envelope);
+    Prescription(UUID id, UUID patientId, UUID doctorId, UUID appointmentId, UUID idempotencyKey,
+            Instant createdAt, Envelope envelope) {
+        super(id, patientId, doctorId, appointmentId, idempotencyKey, createdAt, envelope);
+        medicationNonce = envelope.fields().get("medication").nonce();
+        medicationCiphertext = envelope.fields().get("medication").ciphertext();
+        doseNonce = envelope.fields().get("dose").nonce();
+        doseCiphertext = envelope.fields().get("dose").ciphertext();
+        instructionsNonce = envelope.fields().get("instructions").nonce();
+        instructionsCiphertext = envelope.fields().get("instructions").ciphertext();
     }
 
     Envelope envelope() {
@@ -44,21 +49,5 @@ class Prescription extends EncryptedClinicalRecord {
                 "medication", new EncryptedField(medicationNonce, medicationCiphertext),
                 "dose", new EncryptedField(doseNonce, doseCiphertext),
                 "instructions", new EncryptedField(instructionsNonce, instructionsCiphertext)));
-    }
-
-    @Override
-    void updateFields(Envelope envelope) {
-        EncryptedField medication = envelope.fields().get("medication");
-        EncryptedField dose = envelope.fields().get("dose");
-        EncryptedField instructions = envelope.fields().get("instructions");
-        if (medication == null || dose == null || instructions == null) {
-            throw new ClinicalRecordCryptoException();
-        }
-        medicationNonce = medication.nonce();
-        medicationCiphertext = medication.ciphertext();
-        doseNonce = dose.nonce();
-        doseCiphertext = dose.ciphertext();
-        instructionsNonce = instructions.nonce();
-        instructionsCiphertext = instructions.ciphertext();
     }
 }

@@ -1,6 +1,5 @@
 package io.github.gagankashyap2.clinic.record;
 
-import io.github.gagankashyap2.clinic.record.ClinicalRecordCrypto.EncryptedField;
 import io.github.gagankashyap2.clinic.record.ClinicalRecordCrypto.Envelope;
 import jakarta.persistence.Column;
 import jakarta.persistence.Id;
@@ -9,6 +8,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
+/** Records are never changed after they are written. Only rotation replaces the wrapped DEK. */
 @MappedSuperclass
 abstract class EncryptedClinicalRecord {
 
@@ -23,6 +23,9 @@ abstract class EncryptedClinicalRecord {
 
     @Column(name = "appointment_id", nullable = false)
     private UUID appointmentId;
+
+    @Column(name = "idempotency_key", nullable = false)
+    private UUID idempotencyKey;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
@@ -39,16 +42,17 @@ abstract class EncryptedClinicalRecord {
     protected EncryptedClinicalRecord() {
     }
 
-    EncryptedClinicalRecord(UUID id, UUID patientId, UUID doctorId, UUID appointmentId, Instant createdAt,
-            Envelope envelope) {
+    EncryptedClinicalRecord(UUID id, UUID patientId, UUID doctorId, UUID appointmentId, UUID idempotencyKey,
+            Instant createdAt, Envelope envelope) {
         this.id = id;
         this.patientId = patientId;
         this.doctorId = doctorId;
         this.appointmentId = appointmentId;
+        this.idempotencyKey = idempotencyKey;
         this.createdAt = createdAt;
         this.keyVersion = envelope.keyVersion();
-        this.wrappedDekNonce = envelope.wrappedDekNonce();
-        this.wrappedDekCiphertext = envelope.wrappedDekCiphertext();
+        this.wrappedDekNonce = envelope.wrappedDek().nonce();
+        this.wrappedDekCiphertext = envelope.wrappedDek().ciphertext();
     }
 
     UUID getId() {
@@ -59,10 +63,6 @@ abstract class EncryptedClinicalRecord {
         return patientId;
     }
 
-    UUID getDoctorId() {
-        return doctorId;
-    }
-
     UUID getAppointmentId() {
         return appointmentId;
     }
@@ -71,20 +71,7 @@ abstract class EncryptedClinicalRecord {
         return createdAt;
     }
 
-    int getKeyVersion() {
-        return keyVersion;
-    }
-
     protected final Envelope envelope(Map<String, EncryptedField> fields) {
-        return new Envelope(keyVersion, wrappedDekNonce, wrappedDekCiphertext, fields);
+        return new Envelope(keyVersion, new EncryptedField(wrappedDekNonce, wrappedDekCiphertext), fields);
     }
-
-    final void replaceEnvelope(Envelope envelope) {
-        this.keyVersion = envelope.keyVersion();
-        this.wrappedDekNonce = envelope.wrappedDekNonce();
-        this.wrappedDekCiphertext = envelope.wrappedDekCiphertext();
-        updateFields(envelope);
-    }
-
-    abstract void updateFields(Envelope envelope);
 }
