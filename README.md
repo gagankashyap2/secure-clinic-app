@@ -170,18 +170,24 @@ not remove their open slots, which stay bookable.
 ## Audit log
 
 Every record read and write, consent change, emergency access, key rotation and admin user change is
-written to `audit_log`, and so is every denied request: each 403, and each record or appointment 404.
-Requests rejected for a missing or invalid token (401), and 404s for other users' slots and bookings,
-are not. Entries hold ids, roles, actions, outcomes and times, never clinical text, reasons, user
-names or request paths.
+written to `audit_log`, and so is every denied request: each 401 and 403, and each 404 that refuses
+access to a record, an appointment, or a booking or slot that is not the caller's. A doctor removing
+their own already removed slot, and booking a slot that is not available, are not denials. All
+requests without a valid token (401) are one kind: nothing of the token or the request is kept.
+Entries hold ids, roles, actions, outcomes and times, never clinical text, reasons, user names or
+request paths. A patient listing their own consents or emergency accesses is not recorded.
 
 - Each entry is chained to the one before by a SHA-256 hash. The app's database role may only add and
   read entries.
 - An access and its entry share one transaction, and the newest entry is then recorded in the head
-  file. If either cannot be written, the request answers 503 and returns no data. A change that was
-  already committed when the head file failed stays committed; repeating the request is safe.
+  file. If either cannot be written, the request answers 503 and returns no data.
+- If only the head file fails, the database change is already committed despite the 503. Repeating a
+  record write with the same `Idempotency-Key`, or a consent change, does no harm. **Repeating an
+  emergency read does**: every such attempt is a further access in the patient's list, even though no
+  data was returned.
 - An admin user change is recorded before Keycloak is called (`INTENT`) and after (`SUCCEEDED` or
-  `FAILED`). An intent with no outcome means the result is unknown.
+  `FAILED`). An intent with no outcome means the result is unknown. If the head file fails for the
+  intent, Keycloak is not called, and the log keeps an `INTENT` for a change that never happened.
 - A denied request is refused even if it cannot be recorded. The first denial of a kind (same user,
   action, patient, target and reason) is written at once; identical ones in the following minute are
   written as one entry with a count. Failed writes are retried. **Counts not yet written are lost if
@@ -189,7 +195,8 @@ names or request paths.
   pending and none can be written, further ones are counted together without user or ids.
 - `GET /api/admin/audit/verify` rechecks the whole chain against the head file and answers
   `{"valid": true, "entries": 42, "problem": null, "sequence": null}`. A false result names the first
-  problem and where it is.
+  problem and where it is. It also compares each emergency access the patient can see (admin, time and
+  reason) with its entry.
 
 The head is what reveals entries cut from the end of the log, so run **one app instance** and protect
 the `audit_head` volume. Anyone with access to the host or the running app can rewrite both. For a
