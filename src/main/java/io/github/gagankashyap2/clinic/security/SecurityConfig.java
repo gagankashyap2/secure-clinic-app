@@ -1,6 +1,7 @@
 package io.github.gagankashyap2.clinic.security;
 
 import io.github.gagankashyap2.clinic.audit.AuditingAccessDeniedHandler;
+import io.github.gagankashyap2.clinic.audit.AuditingAuthenticationEntryPoint;
 import io.github.gagankashyap2.clinic.user.Role;
 import jakarta.servlet.DispatcherType;
 import java.time.Instant;
@@ -34,7 +35,8 @@ class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain apiSecurity(HttpSecurity http, AuditingAccessDeniedHandler denied) {
+    SecurityFilterChain apiSecurity(HttpSecurity http, AuditingAccessDeniedHandler denied,
+            AuditingAuthenticationEntryPoint unauthenticated) {
         JwtAuthenticationConverter jwtConverter = new JwtAuthenticationConverter();
         jwtConverter.setJwtGrantedAuthoritiesConverter(new KeycloakRoleConverter());
 
@@ -86,9 +88,11 @@ class SecurityConfig {
                         .hasRole(Role.ADMIN.name())
                         .requestMatchers(HttpMethod.GET, "/api/admin/audit/verify").hasRole(Role.ADMIN.name())
                         .anyRequest().denyAll())
-                // Every 403 from these rules is recorded.
+                // Every 401 and every 403 from these rules is recorded. The resource server's entry point also
+                // answers requests that carry no token.
                 .exceptionHandling(failures -> failures.accessDeniedHandler(denied))
                 .oauth2ResourceServer(server -> server
+                        .authenticationEntryPoint(unauthenticated)
                         .accessDeniedHandler(denied)
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtConverter)))
                 .build();

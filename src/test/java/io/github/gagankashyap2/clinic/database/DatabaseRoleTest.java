@@ -169,6 +169,23 @@ class DatabaseRoleTest {
         start(database, TestDatabase.username(), TestDatabase.password()).close();
     }
 
+    /** The server could log the statement, so it must carry a verifier and never the password. */
+    @Test
+    void thePasswordIsSetWithoutSendingItInClearText() {
+        String database = TestDatabase.emptyDatabase();
+        JdbcClient owner = TestDatabase.owner(database);
+        String name = owner.sql("select current_database()").query(String.class).single();
+        owner.sql("alter database " + name + " set log_statement = 'all'").update();
+
+        TestDatabase.migrate(database);
+
+        assertThat(TestDatabase.serverLog())
+                .contains("alter role clinic_runtime login password 'SCRAM-SHA-256$")
+                .doesNotContain(TestDatabase.password());
+        assertThat(runtime(database).sql("select current_user").query(String.class).single())
+                .isEqualTo(TestDatabase.username());
+    }
+
     private static JdbcClient runtime(String database) {
         return JdbcClient.create(
                 new DriverManagerDataSource(database, TestDatabase.username(), TestDatabase.password()));

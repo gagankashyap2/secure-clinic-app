@@ -50,6 +50,7 @@ class AuditTrailTest extends AccessTestBase {
     void repair() throws IOException {
         owner().sql("alter table audit_log drop constraint if exists refuse_all").update();
         owner().sql("drop function if exists refuse_commit() cascade").update();
+        owner().sql("alter table notes drop constraint if exists refuse_notes").update();
         Files.deleteIfExists(temporaryHead());
     }
 
@@ -160,6 +161,18 @@ class AuditTrailTest extends AccessTestBase {
     }
 
     // US-10: clinical access fails if the audit entry cannot be written.
+
+    /** The audit entry flushes the record first, and a refused insert must still answer as it did at commit. */
+    @Test
+    void aRecordTheDatabaseRefusesIsAConflict() {
+        owner().sql("alter table notes add constraint refuse_notes check (false) not valid").update();
+
+        assertThat(postNote("refused-marker")).hasStatus(409).bodyJson()
+                .extractingPath("$.detail").isEqualTo("Conflicting request");
+
+        assertThat(count("notes")).isZero();
+        assertThat(entries()).isEmpty();
+    }
 
     @Test
     void aChangeThatDoesNotCommitLeavesNoEntry() {

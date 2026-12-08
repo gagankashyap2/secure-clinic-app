@@ -1,6 +1,7 @@
 package io.github.gagankashyap2.clinic.record;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.gagankashyap2.clinic.TestClinicalCrypto;
 import io.github.gagankashyap2.clinic.TestDatabase;
@@ -142,6 +143,14 @@ class ConsentTest extends AccessTestBase {
             Future<MvcTestResult> read = executor.submit(
                     () -> get(doctor, "DOCTOR", "/api/doctor/patients/" + patient + "/notes/" + note));
             awaitBlocked(1, List.of(read));
+            // A revocation through the API also waits for the audit lock the read holds, so that alone
+            // proves nothing. Deleting the row directly waits only if the read locked the grant.
+            try (Connection other = TestDatabase.ownerDataSource(url).getConnection();
+                    Statement delete = other.createStatement()) {
+                delete.execute("set lock_timeout = '500ms'");
+                assertThatThrownBy(() -> delete.executeUpdate("delete from consent"))
+                        .hasMessageContaining("lock timeout");
+            }
             Future<MvcTestResult> revocation = executor.submit(() -> revoke(doctor));
             awaitBlocked(2, List.of(read, revocation));
             assertThat(revocation.isDone()).isFalse();

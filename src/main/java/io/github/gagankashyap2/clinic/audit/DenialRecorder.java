@@ -65,7 +65,15 @@ public class DenialRecorder {
 
     /** Never throws: the caller is refused whether or not this can be written. */
     public void record(AuditAction action, UUID patientId, UUID targetId, String code) {
-        Kind kind = new Kind(Actor.current(), action, patientId, targetId, code);
+        count(new Kind(Actor.current(), action, patientId, targetId, code));
+    }
+
+    /** One kind for every request without a valid token. */
+    void recordUnauthenticated() {
+        count(new Kind(new Actor(null, null), AuditAction.REQUEST, null, null, "UNAUTHENTICATED"));
+    }
+
+    private void count(Kind kind) {
         if (isFull(kind)) {
             makeRoom();
         }
@@ -78,9 +86,8 @@ public class DenialRecorder {
                 return;
             }
             if (current == null && windows.size() >= capacity) {
-                // Only while nothing can be written: counted together, without who or what, but counted.
-                Kind combined = new Kind(new Actor(null, kind.actor().role()), action, null, null, code);
-                windows.computeIfAbsent(combined, absent -> new Window(now)).unwritten++;
+                // Only while nothing can be written.
+                windows.computeIfAbsent(combined(kind), absent -> new Window(now)).unwritten++;
                 return;
             }
             if (current != null) {
@@ -171,10 +178,20 @@ public class DenialRecorder {
         return !now.isBefore(candidate.started.plus(window));
     }
 
+    /** Puts an unwritten count back. New kinds may have filled the table while the write was under way. */
     private void keep(Kind kind, long count, Instant started) {
         synchronized (windows) {
-            windows.computeIfAbsent(kind, absent -> new Window(started)).unwritten += count;
+            Kind into = windows.containsKey(kind) || windows.size() < capacity ? kind : combined(kind);
+            windows.computeIfAbsent(into, absent -> new Window(started)).unwritten += count;
         }
+    }
+
+    /**
+     * Counted together, without who or what, but counted. Roles, actions and codes are few, so these
+     * entries add only a fixed number beyond the capacity.
+     */
+    private static Kind combined(Kind kind) {
+        return new Kind(new Actor(null, kind.actor().role()), kind.action(), null, null, kind.code());
     }
 
     private boolean write(Kind kind, long count) {
@@ -182,6 +199,10 @@ public class DenialRecorder {
             audit.denied(kind.actor(), kind.action(), kind.patientId(), kind.targetId(), kind.code(), count);
             return true;
         } catch (RuntimeException failure) {
+            if (failure instanceof AuditUnavailableException unavailable && unavailable.committed()) {
+                // The entry is in the log; writing it again would count these denials twice.
+                return true;
+            }
             LOG.warn("A denied request is not yet in the audit log: {}", failure.getClass().getSimpleName());
             return false;
         }

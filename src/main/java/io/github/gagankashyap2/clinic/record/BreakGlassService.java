@@ -60,6 +60,7 @@ class BreakGlassService {
     EmergencyRead read(UUID adminId, UUID patientId, String reason, Pageable page) {
         requireReason(reason);
         UUID id = UUID.randomUUID();
+        Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS);
         var envelope = crypto.encrypt(RecordType.BREAK_GLASS, id, patientId, Map.of(REASON, reason));
         EncryptedField encrypted = envelope.fields().get(REASON);
         sql.sql("insert into break_glass (id, patient_id, admin_id, created_at, key_version, wrapped_dek_nonce, "
@@ -68,7 +69,7 @@ class BreakGlassService {
                 .param("id", id)
                 .param("patient", patientId)
                 .param("admin", adminId)
-                .param("now", OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS))
+                .param("now", at.atOffset(ZoneOffset.UTC))
                 .param("version", envelope.keyVersion())
                 .param("dekNonce", envelope.wrappedDek().nonce())
                 .param("dek", envelope.wrappedDek().ciphertext())
@@ -77,8 +78,8 @@ class BreakGlassService {
                 .update();
         EmergencyRead result = new EmergencyRead(id, records.noteViews(patientId, page),
                 records.prescriptionViews(patientId, page));
-        audit.allowed(AuditAction.BREAK_GLASS, patientId, id,
-                Digests.of(encrypted.nonce(), encrypted.ciphertext()), 1);
+        audit.allowedAt(at, AuditAction.BREAK_GLASS, patientId, id,
+                Digests.of(encrypted.nonce(), encrypted.ciphertext()));
         return result;
     }
 

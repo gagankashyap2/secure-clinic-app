@@ -1,5 +1,6 @@
 package io.github.gagankashyap2.clinic.appointment;
 
+import io.github.gagankashyap2.clinic.audit.Actor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
@@ -31,13 +32,13 @@ class SlotController {
     @PostMapping("/api/slots")
     @ResponseStatus(HttpStatus.CREATED)
     SlotService.SlotView publish(Authentication doctor, @Valid @RequestBody NewSlot slot) {
-        return slots.publish(UUID.fromString(doctor.getName()), slot.start(), slot.end());
+        return slots.publish(Actor.requireId(doctor), slot.start(), slot.end());
     }
 
     @DeleteMapping("/api/slots/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void remove(Authentication doctor, @PathVariable UUID id) {
-        slots.remove(UUID.fromString(doctor.getName()), id);
+        slots.remove(Actor.requireId(doctor), id);
     }
 
     @GetMapping("/api/slots")
@@ -47,6 +48,6 @@ class SlotController {
 
     @GetMapping("/api/doctor/slots")
     List<SlotService.SlotView> own(Authentication doctor, @Valid Paging paging) {
-        return slots.upcoming(UUID.fromString(doctor.getName()), paging.pageable());
+        return slots.upcoming(Actor.requireId(doctor), paging.pageable());
     }
 }

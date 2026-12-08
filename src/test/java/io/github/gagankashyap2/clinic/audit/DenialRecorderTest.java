@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -58,6 +59,11 @@ class DenialRecorderTest {
 
     @BeforeEach
     void recorder() {
+        recordWrites();
+        denials = new DenialRecorder(audit, Duration.ofMinutes(1), clock, 3);
+    }
+
+    private void recordWrites() {
         doAnswer(call -> {
             if (!logAvailable) {
                 throw new IllegalStateException("unavailable");
@@ -67,7 +73,6 @@ class DenialRecorderTest {
             }
             return null;
         }).when(audit).denied(any(), any(), any(), any(), any(), anyLong());
-        denials = new DenialRecorder(audit, Duration.ofMinutes(1), clock, 3);
     }
 
     @Test
@@ -162,6 +167,33 @@ class DenialRecorderTest {
         denials.flushEnded();
 
         assertThat(written).extracting(Written::count).containsExactlyInAnyOrder(1L, 1L, 1L, 497L);
+    }
+
+    /** Counts put back after a stalled write must not push the table past its limit. */
+    @Test
+    void theBoundHoldsWhenOtherKindsArriveDuringAFailingWrite() {
+        List<UUID> early = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        early.forEach(each -> deny(each, 2));
+        AtomicBoolean arrived = new AtomicBoolean();
+        doAnswer(call -> {
+            if (arrived.compareAndSet(false, true)) {
+                // While this write is under way, three other kinds fill the table.
+                for (int i = 0; i < 3; i++) {
+                    deny(UUID.randomUUID(), 1);
+                }
+            }
+            throw new IllegalStateException("unavailable");
+        }).when(audit).denied(any(), any(), any(), any(), any(), anyLong());
+        clock.advance(Duration.ofMinutes(1));
+
+        denials.flushEnded();
+
+        // The three new kinds, and one that combines the three put back.
+        assertThat(denials.tracked()).isEqualTo(4);
+        recordWrites();
+        denials.flushAtShutdown();
+        assertThat(written.stream().mapToLong(Written::count).sum()).isEqualTo(3 + 3 + 3);
+        assertThat(written).extracting(Written::count).containsExactlyInAnyOrder(1L, 1L, 1L, 1L, 1L, 1L, 3L);
     }
 
     @Test

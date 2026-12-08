@@ -49,9 +49,20 @@ public class AuditingAccessDeniedHandler implements AccessDeniedHandler {
             Route.of(HttpMethod.POST, "/api/admin/patients/{patientId}/break-glass", AuditAction.BREAK_GLASS),
             Route.of(HttpMethod.GET, "/api/break-glass", AuditAction.BREAK_GLASS_LIST),
             Route.of(HttpMethod.POST, "/api/admin/users", AuditAction.USER_CREATE),
-            Route.of(HttpMethod.PUT, "/api/admin/users/{id}/enabled", AuditAction.USER_ENABLE),
+            Route.of(HttpMethod.PUT, "/api/admin/users/{id}/enabled", AuditAction.USER_SET_ENABLED),
             Route.of(HttpMethod.PUT, "/api/admin/users/{id}/role", AuditAction.USER_ROLE),
-            Route.of(HttpMethod.GET, "/api/admin/audit/verify", AuditAction.AUDIT_VERIFY));
+            Route.of(HttpMethod.GET, "/api/admin/audit/verify", AuditAction.AUDIT_VERIFY),
+            Route.of(HttpMethod.POST, "/api/slots", AuditAction.SLOT_PUBLISH),
+            Route.of(HttpMethod.DELETE, "/api/slots/{id}", AuditAction.SLOT_REMOVE),
+            Route.of(HttpMethod.GET, "/api/slots", AuditAction.SLOT_LIST),
+            Route.of(HttpMethod.GET, "/api/doctor/slots", AuditAction.SLOT_LIST),
+            Route.of(HttpMethod.POST, "/api/bookings", AuditAction.BOOKING_CREATE),
+            Route.of(HttpMethod.GET, "/api/bookings", AuditAction.BOOKING_LIST),
+            Route.of(HttpMethod.GET, "/api/doctor/bookings", AuditAction.BOOKING_LIST),
+            Route.of(HttpMethod.GET, "/api/bookings/{id}", AuditAction.BOOKING_READ),
+            Route.of(HttpMethod.POST, "/api/bookings/{id}/cancel", AuditAction.BOOKING_CANCEL),
+            Route.of(HttpMethod.POST, "/api/bookings/{id}/accept", AuditAction.BOOKING_ACCEPT),
+            Route.of(HttpMethod.POST, "/api/bookings/{id}/refuse", AuditAction.BOOKING_REFUSE));
 
     private final DenialRecorder denials;
     private final AccessDeniedHandler answer = new BearerTokenAccessDeniedHandler();

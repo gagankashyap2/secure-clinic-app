@@ -121,6 +121,32 @@ class BreakGlassTest extends AccessTestBase {
                 .isLenientlyEqualTo("{\"valid\":false,\"problem\":\"REASON_ALTERED\",\"sequence\":1}");
     }
 
+    /** What the patient is shown beside the reason must be what the entry says. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "update break_glass set admin_id = gen_random_uuid()",
+        "update break_glass set created_at = created_at - interval '1 day'"})
+    void verifyNoticesAChangedAdminOrTime(String tampering) {
+        assertThat(breakGlass("synthetic emergency")).hasStatusOk();
+
+        owner().sql(tampering).update();
+
+        assertThat(get(admin, "ADMIN", "/api/admin/audit/verify")).bodyJson()
+                .isLenientlyEqualTo("{\"valid\":false,\"problem\":\"ACCESS_ALTERED\",\"sequence\":1}");
+    }
+
+    @Test
+    void verifyNoticesAnAccessWithoutAnEntry() {
+        assertThat(breakGlass("synthetic emergency")).hasStatusOk();
+
+        owner().sql("insert into break_glass select gen_random_uuid(), patient_id, admin_id, created_at, "
+                + "key_version, wrapped_dek_nonce, wrapped_dek_ciphertext, reason_nonce, reason_ciphertext "
+                + "from break_glass").update();
+
+        assertThat(get(admin, "ADMIN", "/api/admin/audit/verify")).bodyJson()
+                .isLenientlyEqualTo("{\"valid\":false,\"problem\":\"ACCESS_UNLOGGED\"}");
+    }
+
     private void assertRejected(MvcTestResult result) {
         assertThat(result).hasStatus(400).bodyText().contains("\"Invalid request\"")
                 .doesNotContain("reasonless-marker");

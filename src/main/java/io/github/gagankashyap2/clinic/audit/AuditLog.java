@@ -1,6 +1,5 @@
 package io.github.gagankashyap2.clinic.audit;
 
-import jakarta.persistence.EntityManager;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -41,8 +40,8 @@ public class AuditLog {
 
     @Autowired
     AuditLog(JdbcClient sql, PlatformTransactionManager transactions,
-            @Value("${clinic.audit.head-file}") Path headFile, EntityManager entities) {
-        this(sql, transactions, new AuditHead(headFile), entities::flush);
+            @Value("${clinic.audit.head-file}") Path headFile, PendingWrites pending) {
+        this(sql, transactions, new AuditHead(headFile), pending::flush);
     }
 
     AuditLog(JdbcClient sql, PlatformTransactionManager transactions, AuditHead head, Runnable flush) {
@@ -63,22 +62,33 @@ public class AuditLog {
     }
 
     public void allowed(AuditAction action, UUID patientId, UUID targetId, String code, long occurrences) {
-        append(Actor.current(), action, AuditOutcome.ALLOWED, patientId, targetId, code, occurrences);
+        append(Actor.current(), action, AuditOutcome.ALLOWED, patientId, targetId, code, occurrences, now());
+    }
+
+    /** For an access that stores its own time: the entry carries the same one, so the two can be compared. */
+    public void allowedAt(Instant at, AuditAction action, UUID patientId, UUID targetId, String code) {
+        append(Actor.current(), action, AuditOutcome.ALLOWED, patientId, targetId, code, 1,
+                at.truncatedTo(ChronoUnit.MICROS));
     }
 
     /** Written and anchored on its own, for events that no database transaction covers. */
     public void record(AuditAction action, AuditOutcome outcome, UUID targetId, String code) {
         Actor actor = Actor.current();
-        ownTransaction.executeWithoutResult(status -> append(actor, action, outcome, null, targetId, code, 1));
+        ownTransaction.executeWithoutResult(
+                status -> append(actor, action, outcome, null, targetId, code, 1, now()));
     }
 
     void denied(Actor actor, AuditAction action, UUID patientId, UUID targetId, String code, long occurrences) {
-        ownTransaction.executeWithoutResult(
-                status -> append(actor, action, AuditOutcome.DENIED, patientId, targetId, code, occurrences));
+        ownTransaction.executeWithoutResult(status -> append(actor, action, AuditOutcome.DENIED, patientId,
+                targetId, code, occurrences, now()));
+    }
+
+    private static Instant now() {
+        return Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 
     private void append(Actor actor, AuditAction action, AuditOutcome outcome, UUID patientId, UUID targetId,
-            String code, long occurrences) {
+            String code, long occurrences, Instant at) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("An audit entry needs a transaction");
         }
@@ -87,9 +97,8 @@ public class AuditLog {
         try {
             sql.sql(LOCK).query(Integer.class).single();
             AuditHead.Link last = lastEntry();
-            AuditEntry entry = new AuditEntry(last.sequence() + 1, Instant.now().truncatedTo(ChronoUnit.MICROS),
-                    actor.id(), actor.role(), action.name(), outcome.name(), patientId, targetId, correlationId(),
-                    code, occurrences, last.hash());
+            AuditEntry entry = new AuditEntry(last.sequence() + 1, at, actor.id(), actor.role(), action.name(),
+                    outcome.name(), patientId, targetId, correlationId(), code, occurrences, last.hash());
             byte[] hash = entry.hash();
             insert(entry, hash);
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -98,7 +107,8 @@ public class AuditLog {
                     try {
                         head.advance(new AuditHead.Link(entry.sequence(), hash));
                     } catch (RuntimeException failure) {
-                        throw unavailable(failure);
+                        report(failure);
+                        throw new AuditUnavailableException(true);
                     }
                 }
             });
@@ -171,9 +181,13 @@ public class AuditLog {
         if (failure instanceof AuditUnavailableException known) {
             return known;
         }
+        report(failure);
+        return new AuditUnavailableException(false);
+    }
+
+    private static void report(RuntimeException failure) {
         // Only this application's own constant messages; a database or file message could quote values.
         LOG.error("Audit entry could not be written: {}",
                 failure instanceof IllegalStateException ? failure.getMessage() : failure.getClass().getSimpleName());
-        return new AuditUnavailableException();
     }
 }

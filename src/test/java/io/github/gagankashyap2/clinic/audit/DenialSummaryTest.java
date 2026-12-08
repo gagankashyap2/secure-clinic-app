@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.gagankashyap2.clinic.SecureClinicApplication;
 import io.github.gagankashyap2.clinic.TestClinicalCrypto;
 import io.github.gagankashyap2.clinic.TestDatabase;
+import java.nio.file.Files;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -40,6 +41,26 @@ class DenialSummaryTest {
         }
 
         assertThat(counts()).containsExactly(1L, 4L);
+    }
+
+    /** The entry is committed but the head cannot follow: it counts as written, and is not written again. */
+    @Test
+    void anEntryCommittedButNotAnchoredIsNotWrittenAgain() throws Exception {
+        try (ConfigurableApplicationContext context = start("1s")) {
+            deny(context, 1);
+            // The head's temporary file cannot be created, so the head stays at the first entry.
+            Files.createDirectory(TestDatabase.headFile(database).resolveSibling("head.tmp"));
+
+            deny(context, 3);
+
+            Instant deadline = Instant.now().plusSeconds(15);
+            while (counts().size() < 3 && Instant.now().isBefore(deadline)) {
+                Thread.sleep(100);
+            }
+            // Further runs of the scheduler add nothing.
+            Thread.sleep(2500);
+            assertThat(counts()).containsExactly(1L, 1L, 2L);
+        }
     }
 
     private static void deny(ConfigurableApplicationContext context, int times) {

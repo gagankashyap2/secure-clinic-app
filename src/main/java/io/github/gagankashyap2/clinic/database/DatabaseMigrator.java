@@ -9,6 +9,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import org.flywaydb.core.Flyway;
+import org.postgresql.util.PasswordUtil;
 
 /**
  * Run by the schema owner, never by the application: migrates the schema, creates or updates the
@@ -48,12 +49,13 @@ public final class DatabaseMigrator {
                 statements.add("create role " + role);
             }
         }
-        // Utility statements take no parameters, so the server quotes the password.
+        // The server gets a SCRAM verifier, never the password, which its log could otherwise show.
+        // Utility statements take no parameters, so the server quotes the verifier.
         try (PreparedStatement quote = connection.prepareStatement(
                 "select format('alter role " + role + " login password %L', ?::text), "
                         + "format('revoke temporary on database %I from public', current_database()), "
                         + "format('grant connect on database %I to " + role + "', current_database())")) {
-            quote.setString(1, runtimePassword);
+            quote.setString(1, PasswordUtil.encodeScramSha256(runtimePassword.toCharArray()));
             try (ResultSet quoted = quote.executeQuery()) {
                 quoted.next();
                 statements.add(quoted.getString(1));

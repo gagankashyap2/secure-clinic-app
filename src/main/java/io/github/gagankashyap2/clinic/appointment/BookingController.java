@@ -1,5 +1,6 @@
 package io.github.gagankashyap2.clinic.appointment;
 
+import io.github.gagankashyap2.clinic.audit.Actor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.EnumSet;
@@ -69,6 +70,6 @@ class BookingController {
     }
 
     private static UUID id(Authentication user) {
-        return UUID.fromString(user.getName());
+        return Actor.requireId(user);
     }
 }

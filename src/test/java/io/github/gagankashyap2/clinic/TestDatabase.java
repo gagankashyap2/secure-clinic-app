@@ -106,6 +106,11 @@ public final class TestDatabase {
         return JdbcClient.create(ownerDataSource(url));
     }
 
+    /** What the database server has logged. */
+    public static String serverLog() {
+        return POSTGRES.getLogs();
+    }
+
     public static Path headFile(String url) {
         return HEADS.resolve(url.substring(url.lastIndexOf('/') + 1).replaceAll("\\?.*", "")).resolve("head")
                 .toAbsolutePath();
