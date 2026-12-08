@@ -46,6 +46,9 @@ class SecurityRulesTest {
         TestDatabase.register(registry);
         // Nothing listens here: an allowed admin request fails downstream instead of reaching a Keycloak.
         registry.add("clinic.keycloak.url", () -> "http://127.0.0.1:1");
+        // Off, as it is by default: an allowed summary request gets 503 and no model is called.
+        registry.add("clinic.llm.enabled", () -> "false");
+        registry.add("clinic.llm.api-key", () -> "fake-key-for-tests");
     }
 
     /** Control for the rejections below: the same token with nothing wrong is accepted. */
@@ -163,7 +166,8 @@ class SecurityRulesTest {
                         new Object[] {HttpMethod.GET, booking, "", 404, 403, 403},
                         new Object[] {HttpMethod.POST, booking + "/cancel", "", 404, 403, 403},
                         new Object[] {HttpMethod.POST, booking + "/accept", "", 403, 404, 403},
-                        new Object[] {HttpMethod.POST, booking + "/refuse", "", 403, 404, 403})
+                        new Object[] {HttpMethod.POST, booking + "/refuse", "", 403, 404, 403},
+                        new Object[] {HttpMethod.POST, "/api/notes/summary", "{\"note\":\"Cough\"}", 403, 503, 403})
                 .flatMap(row -> Stream.of(
                         Arguments.of(row[0], row[1], row[2], null, 401),
                         Arguments.of(row[0], row[1], row[2], "UNMAPPED", 403),
@@ -194,7 +198,9 @@ class SecurityRulesTest {
                     mvc.get().uri("/api/slots/" + UUID.randomUUID()),
                     mvc.put().uri("/api/slots/" + UUID.randomUUID()),
                     mvc.delete().uri("/api/bookings/" + UUID.randomUUID()),
-                    mvc.get().uri("/api/doctor"))) {
+                    mvc.get().uri("/api/doctor"),
+                    mvc.get().uri("/api/notes/summary"),
+                    mvc.post().uri("/api/notes"))) {
                 assertThat(request.header(HttpHeaders.AUTHORIZATION, other)).hasStatus(403);
             }
         }

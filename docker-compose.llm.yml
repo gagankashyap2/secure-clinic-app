@@ -1,0 +1,6 @@
+# Opt-in: gives the app your NVIDIA key. Add it only to try note summaries, with synthetic data:
+# docker compose -f docker-compose.yml -f docker-compose.llm.yml up -d app
+services:
+  app:
+    environment:
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:?Set NVIDIA_API_KEY in your shell}

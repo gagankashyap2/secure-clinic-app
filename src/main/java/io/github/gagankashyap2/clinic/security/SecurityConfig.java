@@ -63,6 +63,7 @@ class SecurityConfig {
                         .hasRole(Role.PATIENT.name())
                         .requestMatchers(HttpMethod.POST, "/api/bookings", "/api/bookings/{id}/cancel")
                         .hasRole(Role.PATIENT.name())
+                        .requestMatchers(HttpMethod.POST, "/api/notes/summary").hasRole(Role.DOCTOR.name())
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtConverter)))
                 .build();

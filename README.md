@@ -96,6 +96,48 @@ their current access token expires.
 Not built: notifications, slot editing, recurring slots and rate limiting. Disabling a doctor does
 not remove their open slots, which stay bookable.
 
+### Note summaries (evaluation only)
+
+> **Synthetic data only. Never send real patient or personal data.** The summaries come from
+> NVIDIA's trial API, which is for evaluation and not for production. NVIDIA logs prompts and
+> outputs and may train on them. Do not commit or redistribute generated text.
+
+`POST /api/notes/summary` (doctor only) takes `note`, at most 4,000 characters, and returns
+`summary`, `flagged` and `unsupported`. Nothing is stored.
+
+The feature is off by default, and the default compose file gives no container your key. To try it,
+set `LLM_ENABLED=true` in `.env`, set `NVIDIA_API_KEY` in your shell environment and add the
+override file:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.llm.yml up -d app
+```
+
+`docker compose up -d app` without it, or the setup script, removes the key from the app again.
+
+`unsupported` lists numbers and significant words of the summary that are not in the note, and
+`flagged` is true if there are any. **Flagged is common**: a harmless rewording, a synonym, a
+plural or a changed tense is enough.
+
+The check compares words, not meaning. **It does not detect:**
+
+- omissions, such as a dropped allergy
+- a dropped negation ("no fever" becoming "fever")
+- swapped values or results
+- instructions hidden in the note that make the model omit facts or rearrange the note's own words
+
+An unflagged summary is not verified; a clinician must read the note.
+
+Errors: 400 invalid or too long, 429 over 5 requests a minute or 50 a day for a doctor, 502 the
+model failed or did not finish its answer, 503 off, not configured or already running 10 requests.
+Every request sent to the model counts toward the quota, **including failed ones**; the counts are
+kept in memory by one instance. The 2,000 token budget is checked with an approximation (three
+bytes to a token), which long non-Latin notes can exceed; it is not an exact bound.
+
+For local drafting of synthetic test data or documentation, `scripts/nemotron-helper.ps1` takes a
+typed `-Topic` and writes to the ignored folder `llm-output/`. It needs `NVIDIA_API_KEY` and
+`LLM_MODEL` in the environment and does not run in CI.
+
 ## Run tests
 
 With JDK 21 and Docker running (the tests start a real PostgreSQL and a real Keycloak):
