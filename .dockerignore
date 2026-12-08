@@ -5,4 +5,5 @@
 target
 **/target
 data
+backup
 *.log

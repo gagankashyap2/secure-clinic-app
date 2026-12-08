@@ -3,10 +3,11 @@
 [![CI](https://github.com/gagankashyap2/secure-clinic-app/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gagankashyap2/secure-clinic-app/actions/workflows/ci.yml)
 
 A clinic API for patient, doctor and admin roles, being built. Identity and roles (Phase 2),
-appointments (Phase 3), clinical records (Phase 4) and consent and audit (Phase 5) are built:
-Keycloak sign-in, deny-by-default role rules, admin user management, appointment slots and bookings,
-encrypted notes and prescriptions, patient-controlled consent, emergency access and a
-tamper-evident audit log. See the [plan](docs/PLAN.md).
+appointments (Phase 3), clinical records (Phase 4), consent and audit (Phase 5) and attachments and
+operations (Phase 6) are built: Keycloak sign-in, deny-by-default role rules, admin user management,
+appointment slots and bookings, encrypted notes, prescriptions and attached files, patient-controlled
+consent, emergency access, a tamper-evident audit log and a metrics dashboard. See the
+[plan](docs/PLAN.md).
 
 ## Quick start
 
@@ -30,9 +31,10 @@ run `docker compose up -d --force-recreate keycloak` and the setup script again;
 the local Keycloak users. Clinical records belong to those user ids, so the new users cannot read
 them.
 
-Check the app at <http://localhost:8080/actuator/health>, the only endpoint open without a token.
-Keycloak is at <http://localhost:8081>. Both listen on this machine only, over plain HTTP, with
-Keycloak in development mode. This setup is not for deployment.
+Check the app at <http://localhost:8080/healthz>, the only endpoint open without a token. Keycloak is
+at <http://localhost:8081> and the [dashboard](#monitoring) at <http://localhost:3000>. All three
+listen on this machine only, over plain HTTP, with Keycloak in development mode. Nothing else is
+published. This setup is not for deployment.
 
 The app stores its data in PostgreSQL. Before the app starts, the one-shot `migrate` service creates
 or upgrades the tables with Flyway, signed in as the owner (`POSTGRES_USER`), and creates or updates
@@ -41,13 +43,25 @@ the restricted role `clinic_runtime`. The app signs in only as that role
 database keeps its data in a Docker volume, which remembers the owner password it was first created
 with: if `.env` is recreated later, `migrate` can no longer sign in to the old database.
 
-The audit log's head is a file on a second volume, `audit_head`. See [Audit log](#audit-log).
+The audit log's head is a file on a second volume, `audit_head`. See [Audit log](#audit-log). Attached
+files are on a third, `object_data`. See [Object store](#object-store).
 
 ### Upgrading an existing install
 
-Back up the database, then run the setup script again. It adds `DB_RUNTIME_PASSWORD` to `.env`,
-`migrate` upgrades the database in place, and the app starts. No volume has to be reset. If the stack
-does not start, see `docker compose logs migrate`.
+[Back up](#back-up-and-restore) the database, then run the setup script again. It adds any missing keys
+to `.env`, `migrate` upgrades the database in place, and the app starts. No volume has to be reset. If
+the stack does not start, see `docker compose logs migrate`.
+
+Upgrading to Phase 6 adds the object store, Prometheus and Grafana, with their volumes. The setup
+script adds `OBJECT_STORE_SETUP_SECRET`, `OBJECT_STORE_APP_SECRET`, `GRAFANA_PORT` and
+`GRAFANA_ADMIN_PASSWORD`; `migrate` adds the `attachments` table and creates the bucket. Two things
+change for you:
+
+- Health moved from `/actuator/health` to `/healthz`. Update anything that calls it.
+- Port 3000 must be free for Grafana, or set another `GRAFANA_PORT` in `.env` first.
+
+Going back to an older version is possible: it ignores the new table, but cannot serve the files, and
+it cannot rotate their keys. Keep every key version until you are back on this version.
 
 Recreating `.env` also generates a new clinical key (see [Encryption keys](#encryption-keys)). Records
 written under the old key cannot be read with it, and the app refuses to start on them. Keep a copy
@@ -139,6 +153,33 @@ not remove their open slots, which stay bookable.
   patient's record answers 404, like a missing one. Admins get 403.
 - A stored record that fails its integrity check answers 500, and so does a list that contains it.
 
+### Attachments
+
+| Request | Role | Input |
+|---|---|---|
+| `POST /api/attachments?patientId={id}&appointmentId={id}` | doctor | the file as the raw body, `Content-Type: application/octet-stream`, header `Idempotency-Key` |
+| `GET /api/attachments`, `GET /api/attachments/{id}` | patient | |
+| `GET /api/doctor/patients/{patientId}/attachments`, `.../attachments/{id}` | doctor with consent | |
+| `POST /api/admin/patients/{patientId}/break-glass/attachments/{id}` | admin | `reason` |
+
+```bash
+curl http://localhost:8080/api/attachments?patientId=$PATIENT\&appointmentId=$BOOKING \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  -H 'Content-Type: application/octet-stream' --data-binary @synthetic.pdf
+```
+
+- The appointment, consent, ownership and idempotency rules are the ones for notes. A key is used for
+  one record of any kind.
+- PDF, PNG and JPEG only, recognised by their first bytes (else 415), at most 5 MiB (else 413).
+  Whatever the request says about the type or name is ignored, and no file name is stored.
+- **Files are not scanned for malware.** Treat a download as untrusted.
+- A list answers `id`, `createdAt`, `contentType` and `size`. One file is returned as a download with a
+  generated name.
+- Each file is held in memory whole, so at most four uploads or downloads run at once; the next one
+  answers 503. So does any file request while the object store is unavailable.
+- Files cannot be edited or deleted. An upload that fails after the file reached the store leaves an
+  unreadable object behind.
+
 ### Consent
 
 | Request | Role | Input |
@@ -147,9 +188,9 @@ not remove their open slots, which stay bookable.
 | `DELETE /api/consents/{doctorId}` | patient | |
 | `GET /api/consents` | patient | |
 
-- A grant lets that doctor read **all** of the patient's notes and prescriptions, including ones
-  written by others, until the patient revokes it. It does not expire. The doctor id is not checked
-  against Keycloak.
+- A grant lets that doctor read **all** of the patient's notes, prescriptions and attachments,
+  including ones written by others, until the patient revokes it. It does not expire. The doctor id is
+  not checked against Keycloak.
 - Without a grant a doctor's read answers 403, whether or not the record exists. Revocation applies
   to the next request; a read already in progress finishes first.
 - Writing a note or prescription needs no consent: it stays limited to the appointment window.
@@ -161,9 +202,12 @@ not remove their open slots, which stay bookable.
 | `POST /api/admin/patients/{patientId}/break-glass` | admin | `reason` |
 | `GET /api/break-glass` | patient | |
 
-- This is the only way an admin reads clinical data. It needs no consent and answers
-  `{"id": ..., "notes": [...], "prescriptions": [...]}`, with `page` and `size` as above. Every page
-  is a new access with its own reason, entry and listing.
+- This and the single-file route under [Attachments](#attachments) are the only ways an admin reads
+  clinical data. It needs no consent and answers
+  `{"id": ..., "notes": [...], "prescriptions": [...], "attachments": [...]}`, with `page` and `size` as
+  above. Every page is a new access with its own reason, entry and listing.
+- Attachments are listed, not included. Reading one file is a separate access with its own reason; the
+  log then holds the access and, beside it, an entry that names the file.
 - `reason` is 10 to 500 characters. It is stored encrypted, like a record.
 - The patient sees each access with its time, the admin's id and the reason.
 
@@ -223,9 +267,9 @@ tell whether entries were cut from the end.
 
 ## Encryption keys
 
-Note content, medication, dose and instructions are encrypted with AES-256-GCM, each record under its
-own data key. That data key is stored encrypted (wrapped) by a key-encryption key (KEK) that stays
-outside the database. Ids and timestamps are not encrypted. See
+Note content, medication, dose, instructions and attached files are encrypted with AES-256-GCM, each
+record under its own data key. That data key is stored encrypted (wrapped) by a key-encryption key
+(KEK) that stays outside the database. Ids and timestamps are not encrypted. See
 [ADR 0002](docs/adr/0002-envelope-encryption.md).
 
 **Losing the KEK makes records permanently unreadable. There is no recovery.** Back it up apart from
@@ -265,7 +309,8 @@ under the next one.
    ```sql
    select 'notes', id from notes where key_version < 2
    union all select 'prescriptions', id from prescriptions where key_version < 2
-   union all select 'break_glass', id from break_glass where key_version < 2;
+   union all select 'break_glass', id from break_glass where key_version < 2
+   union all select 'attachments', id from attachments where key_version < 2;
    ```
 
    Restore such a row from a backup that reads correctly, then rotate again. The app has no way to
@@ -276,17 +321,20 @@ under the next one.
 
    ```sql
    select key_version from notes union select key_version from prescriptions
-   union select key_version from break_glass;
+   union select key_version from break_glass union select key_version from attachments;
    ```
 
 Rotation protects against a leaked KEK only for the future. It does not help if a data key has
 leaked, or if someone already holds both an old KEK and an old copy of the database.
 
+Rotation re-wraps the data keys in the database; the files in the object store do not change.
+
 ### Restore
 
 1. Stop every app instance; keys are checked only at start.
 2. Restore the whole database, including `clinical_key_check`, from one backup. Keep the same Keycloak
-   users: records belong to their ids.
+   users: records belong to their ids. Restore the object store from a backup taken **after** that
+   database backup (see [Back up and restore](#back-up-and-restore)).
 3. Configure every key version that the records in that backup use, with the same version numbers.
 4. Run `migrate` (starting the stack does), then start the app. If it stops with a clinical KEK error,
    the keys or the check values do not match the records: supply the right ones. Do not edit or delete
@@ -296,9 +344,65 @@ leaked, or if someone already holds both an old KEK and an old copy of the datab
    `audit_head` volume is not.
 6. If the backup predates a rotation, rotate again.
 
+## Object store
+
+[SeaweedFS](https://github.com/seaweedfs/seaweedfs) serves an S3 API and holds attachment ciphertext
+only. It has no published port and its network is shared with the app and `migrate` alone. It has two
+identities: `clinic-setup` (`OBJECT_STORE_SETUP_SECRET`, given to `migrate`) may only create the
+bucket, and `clinic-app` (`OBJECT_STORE_APP_SECRET`) may only put and get objects. After changing a
+secret in `.env`, run `docker compose up -d` so that every service gets it.
+
+SeaweedFS has recent critical advisories with no fixed version listed. Read the comment at the top of
+[scripts/object-store.sh](scripts/object-store.sh) before changing how it starts or which image it
+uses, and keep `ObjectStoreExposureTest` passing.
+
+## Monitoring
+
+- Grafana, <http://localhost:3000> (`GRAFANA_PORT`): sign in as `admin` with `GRAFANA_ADMIN_PASSWORD`
+  from `.env`, then open the dashboard **Secure Clinic API**: request rate by route and status, share
+  of 4xx and 5xx, and latency (p50, p95). The password is set when the `grafana_data` volume is first
+  created; later changes in `.env` do not change it.
+- Prometheus scrapes the app's management port 9091 every 15 seconds. Neither port is published.
+  Request labels hold route templates such as `/api/notes/{id}`, never ids.
+- `http://localhost:8080/healthz` answers the status only.
+
+## Back up and restore
+
+Everything needed: the database, the object store, the clinical keys (kept apart from both), the audit
+head, and the Keycloak users. **Back up the database first, then the object store.** Objects are never
+deleted, so a store backup taken afterwards has every file the database backup names.
+
+```bash
+export MSYS_NO_PATHCONV=1   # Git Bash only
+mkdir -p backup
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc -f /tmp/clinic.dump "$POSTGRES_DB"'
+docker compose cp db:/tmp/clinic.dump backup/clinic.dump
+docker compose stop app object-store
+docker compose run --rm --no-deps -v "./backup:/backup" --entrypoint tar object-store \
+  -czf /backup/object-data.tgz -C /data .
+docker compose up -d --wait
+```
+
+To restore, stop the app and the store, load the database dump, replace the store's files and follow
+[Restore](#restore) for keys and the audit head. Both commands **overwrite current data**:
+
+```bash
+export MSYS_NO_PATHCONV=1   # Git Bash only
+docker compose stop app object-store
+docker compose cp backup/clinic.dump db:/tmp/clinic.dump
+docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists /tmp/clinic.dump'
+docker compose run --rm --no-deps -v "./backup:/backup" --entrypoint sh object-store \
+  -c 'find /data -mindepth 1 -delete && tar -xzf /backup/object-data.tgz -C /data'
+docker compose up -d --wait
+```
+
+The backup folder holds patient data in encrypted form plus ids and timestamps. `backup/` is ignored
+by Git.
+
 ## Run tests
 
-With JDK 21 and Docker running (the tests start a real PostgreSQL and a real Keycloak):
+With JDK 21 and Docker running (the tests start a real PostgreSQL, Keycloak, SeaweedFS, Prometheus and
+Grafana):
 
 ```bash
 ./mvnw verify
