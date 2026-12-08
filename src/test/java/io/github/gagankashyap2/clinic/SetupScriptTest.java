@@ -46,7 +46,8 @@ class SetupScriptTest {
         assertThat(lines.stream().filter(line -> line.matches("\\w+(PASSWORD|SECRET)=[A-Za-z0-9_-]{32}"))
                 .map(line -> line.substring(line.indexOf('=') + 1))
                 .distinct())
-                .hasSize(6);
+                .hasSize(7);
+        assertThat(lines).anyMatch(line -> line.matches("DB_RUNTIME_PASSWORD=[A-Za-z0-9_-]{32}"));
         assertThat(lines).filteredOn(line -> line.startsWith("CLINICAL_KEK_KEYS_JSON="))
                 .singleElement()
                 .asString()

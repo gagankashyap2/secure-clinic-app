@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.github.gagankashyap2.clinic.audit.AuditLog;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -25,7 +26,7 @@ import org.springframework.web.client.RestClientException;
 class AdminUserServiceTest {
 
     private final KeycloakUserClient keycloak = mock(KeycloakUserClient.class);
-    private final AdminUserService users = new AdminUserService(keycloak);
+    private final AdminUserService users = new AdminUserService(keycloak, mock(AuditLog.class));
     private final UUID id = UUID.randomUUID();
 
     @Test

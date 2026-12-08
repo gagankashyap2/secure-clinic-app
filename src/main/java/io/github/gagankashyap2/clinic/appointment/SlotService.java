@@ -1,5 +1,7 @@
 package io.github.gagankashyap2.clinic.appointment;
 
+import io.github.gagankashyap2.clinic.audit.AuditAction;
+import io.github.gagankashyap2.clinic.audit.AuditedRefusal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -58,8 +60,12 @@ class SlotService {
     @Transactional
     void remove(UUID doctorId, UUID slotId) {
         Slot slot = slots.findForRemoval(slotId, doctorId)
-                .filter(Slot::isOpen)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No such slot"));
+                .orElseThrow(() -> new AuditedRefusal(HttpStatus.NOT_FOUND, "No such slot",
+                        AuditAction.SLOT_REMOVE, null, slotId, "NO_SLOT"));
+        // The doctor's own, already removed: the same answer, but nothing was denied.
+        if (!slot.isOpen()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such slot");
+        }
         if (slot.hasStarted()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Slot has already started");
         }

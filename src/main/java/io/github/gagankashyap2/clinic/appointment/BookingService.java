@@ -1,5 +1,7 @@
 package io.github.gagankashyap2.clinic.appointment;
 
+import io.github.gagankashyap2.clinic.audit.AuditAction;
+import io.github.gagankashyap2.clinic.audit.AuditedRefusal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -62,7 +64,8 @@ class BookingService {
     }
 
     BookingView ofPatient(UUID patientId, UUID bookingId) {
-        return BookingView.of(found(bookings.findByIdAndPatientId(bookingId, patientId)));
+        return BookingView.of(found(bookings.findByIdAndPatientId(bookingId, patientId),
+                AuditAction.BOOKING_READ, bookingId));
     }
 
     List<BookingView> allOfPatient(UUID patientId, Pageable page) {
@@ -79,22 +82,24 @@ class BookingService {
 
     @Transactional
     BookingView cancel(UUID patientId, UUID bookingId) {
-        return change(bookings.findByIdAndPatientId(bookingId, patientId), Booking.Status.CANCELLED);
+        return change(found(bookings.findByIdAndPatientId(bookingId, patientId), AuditAction.BOOKING_CANCEL,
+                bookingId), Booking.Status.CANCELLED);
     }
 
     @Transactional
     BookingView accept(UUID doctorId, UUID bookingId) {
-        return change(bookings.findByIdAndSlotDoctorId(bookingId, doctorId), Booking.Status.ACCEPTED);
+        return change(found(bookings.findByIdAndSlotDoctorId(bookingId, doctorId), AuditAction.BOOKING_ACCEPT,
+                bookingId), Booking.Status.ACCEPTED);
     }
 
     @Transactional
     BookingView refuse(UUID doctorId, UUID bookingId) {
-        return change(bookings.findByIdAndSlotDoctorId(bookingId, doctorId), Booking.Status.REFUSED);
+        return change(found(bookings.findByIdAndSlotDoctorId(bookingId, doctorId), AuditAction.BOOKING_REFUSE,
+                bookingId), Booking.Status.REFUSED);
     }
 
     /** The version column makes the slower of two simultaneous changes fail at commit. */
-    private BookingView change(Optional<Booking> candidate, Booking.Status next) {
-        Booking booking = found(candidate);
+    private BookingView change(Booking booking, Booking.Status next) {
         requireNotStarted(booking.getSlot());
         if (!booking.getStatus().canBecome(next)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Booking cannot change to this status");
@@ -103,8 +108,9 @@ class BookingService {
         return BookingView.of(booking);
     }
 
-    private static Booking found(Optional<Booking> booking) {
-        return booking.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No such booking"));
+    private static Booking found(Optional<Booking> booking, AuditAction attempted, UUID bookingId) {
+        return booking.orElseThrow(() -> new AuditedRefusal(HttpStatus.NOT_FOUND, "No such booking", attempted,
+                null, bookingId, "NO_BOOKING"));
     }
 
     private static void requireNotStarted(Slot slot) {

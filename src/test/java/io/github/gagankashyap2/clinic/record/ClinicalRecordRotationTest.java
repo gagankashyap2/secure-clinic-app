@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
@@ -56,6 +57,9 @@ class ClinicalRecordRotationTest {
     private final UUID patient = UUID.randomUUID();
     private UUID appointment;
 
+    @Value("${spring.datasource.url}")
+    private String url;
+
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         TestTokens.register(registry);
@@ -65,7 +69,7 @@ class ClinicalRecordRotationTest {
 
     @BeforeEach
     void clearTables() {
-        sql.sql("truncate notes, prescriptions, booking, slot").update();
+        TestDatabase.owner(url).sql("truncate notes, prescriptions, booking, slot, break_glass").update();
         appointment = ClinicalFixtures.appointment(sql, doctor, patient, "ACCEPTED");
     }
 
@@ -100,6 +104,31 @@ class ClinicalRecordRotationTest {
         assertRotation(0, 0);
     }
 
+    @Test
+    void theReasonOfAnEmergencyReadIsRotatedToo() throws Exception {
+        UUID id = UUID.randomUUID();
+        var envelope = versionOne.encrypt(RecordType.BREAK_GLASS, id, patient,
+                Map.of("reason", "synthetic-old-reason"));
+        sql.sql("insert into break_glass values (:id, :patient, :admin, now(), 1, :dekNonce, :dek, :nonce, :text)")
+                .param("id", id)
+                .param("patient", patient)
+                .param("admin", UUID.randomUUID())
+                .param("dekNonce", envelope.wrappedDek().nonce())
+                .param("dek", envelope.wrappedDek().ciphertext())
+                .param("nonce", envelope.fields().get("reason").nonce())
+                .param("text", envelope.fields().get("reason").ciphertext())
+                .update();
+        List<String> reason = columns("break_glass", "reason_nonce, reason_ciphertext");
+
+        assertRotation(1, 0);
+
+        assertThat(keyVersion("break_glass", id)).isEqualTo(2);
+        assertThat(columns("break_glass", "reason_nonce, reason_ciphertext")).isEqualTo(reason);
+        assertThat(mvc.get().uri("/api/break-glass")
+                .header(HttpHeaders.AUTHORIZATION, bearer(patient, "PATIENT")))
+                .hasStatusOk().bodyJson().extractingPath("$[0].reason").isEqualTo("synthetic-old-reason");
+    }
+
     // A rotation that kept returning to the bad rows would never finish.
     @Test
     @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
@@ -125,9 +154,10 @@ class ClinicalRecordRotationTest {
         for (int i = 1; i <= ClinicalRecordRotationService.BATCH_SIZE + 1; i++) {
             oldNote(new UUID(0, i));
         }
-        sql.sql("create function refuse_update() returns trigger language plpgsql "
+        JdbcClient owner = TestDatabase.owner(url);
+        owner.sql("create function refuse_update() returns trigger language plpgsql "
                 + "as 'begin raise exception ''refused''; end'").update();
-        sql.sql("create trigger refuse_update before update on notes for each row when (old.id = '"
+        owner.sql("create trigger refuse_update before update on notes for each row when (old.id = '"
                 + new UUID(0, ClinicalRecordRotationService.BATCH_SIZE + 1) + "') execute function refuse_update()")
                 .update();
         try {
@@ -136,7 +166,7 @@ class ClinicalRecordRotationTest {
             assertThat(sql.sql("select count(*) from notes where key_version = 2").query(Integer.class).single())
                     .isEqualTo(ClinicalRecordRotationService.BATCH_SIZE);
         } finally {
-            sql.sql("drop function refuse_update() cascade").update();
+            owner.sql("drop function refuse_update() cascade").update();
         }
     }
 
@@ -164,7 +194,7 @@ class ClinicalRecordRotationTest {
     }
 
     private void damage(String table, UUID id) {
-        sql.sql("update " + table + " set wrapped_dek_ciphertext = set_byte(wrapped_dek_ciphertext, 0, "
+        TestDatabase.owner(url).sql("update " + table + " set wrapped_dek_ciphertext = set_byte(wrapped_dek_ciphertext, 0, "
                         + "get_byte(wrapped_dek_ciphertext, 0) # 1) where id = :id")
                 .param("id", id)
                 .update();

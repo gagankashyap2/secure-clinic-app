@@ -11,8 +11,11 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Version;
 import java.util.Set;
 import java.util.UUID;
+import org.hibernate.annotations.DynamicUpdate;
 
 @Entity
+// The database role may update only the columns that change.
+@DynamicUpdate
 class Booking {
 
     enum Status {

@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
@@ -61,6 +62,9 @@ class ClinicalRecordsTest {
     @Autowired
     private DataSource dataSource;
 
+    @Value("${spring.datasource.url}")
+    private String url;
+
     private final UUID doctor = UUID.randomUUID();
     private final UUID patient = UUID.randomUUID();
 
@@ -73,7 +77,7 @@ class ClinicalRecordsTest {
 
     @BeforeEach
     void clearTables() {
-        sql.sql("truncate notes, prescriptions, booking, slot").update();
+        owner().sql("truncate notes, prescriptions, booking, slot").update();
     }
 
     // US-06: writing requires an accepted appointment with that patient.
@@ -143,7 +147,7 @@ class ClinicalRecordsTest {
     void aCancellationWaitsForAWriteUnderWay(String type) throws Exception {
         UUID appointment = appointment("ACCEPTED");
         try (ExecutorService executor = Executors.newSingleThreadExecutor();
-                Connection blocker = dataSource.getConnection();
+                Connection blocker = TestDatabase.ownerDataSource(url).getConnection();
                 Statement statement = blocker.createStatement()) {
             // Holds the write between its appointment check and its commit.
             blocker.setAutoCommit(false);
@@ -208,7 +212,7 @@ class ClinicalRecordsTest {
         UUID prescription = created(post(doctor, "prescriptions",
                 prescriptionRequest(patient, appointment, "medication-marker", "dose-marker", "text-marker")));
 
-        sql.sql("update notes n set wrapped_dek_nonce = o.wrapped_dek_nonce, "
+        owner().sql("update notes n set wrapped_dek_nonce = o.wrapped_dek_nonce, "
                         + "wrapped_dek_ciphertext = o.wrapped_dek_ciphertext, content_nonce = o.content_nonce, "
                         + "content_ciphertext = o.content_ciphertext from notes o where n.id = :to and o.id = :from")
                 .param("to", second)
@@ -216,13 +220,13 @@ class ClinicalRecordsTest {
                 .update();
         assertUnreadable(get(patient, "PATIENT", "/api/notes/" + second));
 
-        sql.sql("update prescriptions set medication_nonce = dose_nonce, medication_ciphertext = dose_ciphertext, "
+        owner().sql("update prescriptions set medication_nonce = dose_nonce, medication_ciphertext = dose_ciphertext, "
                         + "dose_nonce = medication_nonce, dose_ciphertext = medication_ciphertext")
                 .update();
         assertUnreadable(get(patient, "PATIENT", "/api/prescriptions/" + prescription));
 
         UUID otherPatient = UUID.randomUUID();
-        sql.sql("update notes set patient_id = :other where id = :id")
+        owner().sql("update notes set patient_id = :other where id = :id")
                 .param("other", otherPatient)
                 .param("id", first)
                 .update();
@@ -343,7 +347,7 @@ class ClinicalRecordsTest {
         String request = body(type, patient, appointment, "synthetic");
         List<Future<MvcTestResult>> writes = new ArrayList<>();
         try (ExecutorService executor = Executors.newFixedThreadPool(5);
-                Connection blocker = dataSource.getConnection();
+                Connection blocker = TestDatabase.ownerDataSource(url).getConnection();
                 Statement statement = blocker.createStatement()) {
             // Holds the inserts back until every request is under way.
             blocker.setAutoCommit(false);
@@ -383,6 +387,10 @@ class ClinicalRecordsTest {
                 .header("Idempotency-Key", "not-a-uuid-marker")
                 .contentType(MediaType.APPLICATION_JSON).content(valid).exchange(), "synthetic");
         assertThat(count(type)).isZero();
+    }
+
+    private JdbcClient owner() {
+        return TestDatabase.owner(url);
     }
 
     private UUID appointment(String status) {
@@ -425,7 +433,7 @@ class ClinicalRecordsTest {
     private void awaitBlocked(List<Future<MvcTestResult>> requests) throws InterruptedException {
         Instant deadline = Instant.now().plusSeconds(2);
         while (Instant.now().isBefore(deadline)) {
-            long blocked = sql.sql("select count(*) from pg_stat_activity "
+            long blocked = owner().sql("select count(*) from pg_stat_activity "
                             + "where datname = current_database() and wait_event_type = 'Lock'")
                     .query(Long.class)
                     .single();

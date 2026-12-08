@@ -27,7 +27,8 @@ class ClinicalKeyCheck {
     static void verify(JdbcClient sql, KeyProvider keys) {
         // Records first: a check value is always stored before a record uses its version.
         Set<Integer> used = new HashSet<>(sql
-                .sql("select key_version from notes union select key_version from prescriptions")
+                .sql("select key_version from notes union select key_version from prescriptions "
+                        + "union select key_version from break_glass")
                 .query(Integer.class)
                 .list());
         Set<Integer> checked = new HashSet<>(sql.sql("select key_version from clinical_key_check")

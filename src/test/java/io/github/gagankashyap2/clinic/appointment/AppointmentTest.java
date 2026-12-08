@@ -42,6 +42,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -74,6 +75,9 @@ class AppointmentTest {
     @Autowired
     private DataSource dataSource;
 
+    @Value("${spring.datasource.url}")
+    private String url;
+
     private final Instant tomorrow = Instant.now().plus(Duration.ofDays(1)).truncatedTo(ChronoUnit.HOURS);
     private int slotCount;
 
@@ -89,7 +93,7 @@ class AppointmentTest {
 
     @BeforeEach
     void emptyTheTables() {
-        sql.sql("truncate notes, prescriptions, booking, slot").update();
+        TestDatabase.owner(url).sql("truncate notes, prescriptions, booking, slot").update();
     }
 
     // US-03: a doctor can change only their own slots.
@@ -641,8 +645,10 @@ class AppointmentTest {
         UUID slot = slot(doctor());
         CompletableFuture<HttpResponse<String>> booking;
 
-        try (Connection gate = dataSource.getConnection(); Statement closed = gate.createStatement();
-                Connection other = dataSource.getConnection(); Statement statement = other.createStatement()) {
+        // Both need rights the application does not have.
+        DataSource owner = TestDatabase.ownerDataSource(url);
+        try (Connection gate = owner.getConnection(); Statement closed = gate.createStatement();
+                Connection other = owner.getConnection(); Statement statement = other.createStatement()) {
             gate.setAutoCommit(false);
             other.setAutoCommit(false);
             closed.execute("lock table booking in access exclusive mode");
@@ -861,8 +867,11 @@ class AppointmentTest {
 
     private void awaitBlockedSessions(int sessions) throws InterruptedException {
         Instant deadline = Instant.now().plusSeconds(10);
-        while (count("select count(*) from pg_stat_activity "
-                + "where datname = current_database() and wait_event_type = 'Lock'") < sessions) {
+        JdbcClient owner = TestDatabase.owner(url);
+        while (owner.sql("select count(*) from pg_stat_activity "
+                + "where datname = current_database() and wait_event_type = 'Lock'")
+                .query(Long.class)
+                .single() < sessions) {
             assertThat(Instant.now()).isBefore(deadline);
             Thread.sleep(20);
         }

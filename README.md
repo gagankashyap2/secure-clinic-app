@@ -3,10 +3,10 @@
 [![CI](https://github.com/gagankashyap2/secure-clinic-app/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gagankashyap2/secure-clinic-app/actions/workflows/ci.yml)
 
 A clinic API for patient, doctor and admin roles, being built. Identity and roles (Phase 2),
-appointments (Phase 3) and clinical records (Phase 4) are built: Keycloak sign-in, deny-by-default
-role rules, admin user management, appointment slots and bookings, and encrypted notes and
-prescriptions. Consent and the audit log are not built yet, so nothing is audited. See the
-[plan](docs/PLAN.md).
+appointments (Phase 3), clinical records (Phase 4) and consent and audit (Phase 5) are built:
+Keycloak sign-in, deny-by-default role rules, admin user management, appointment slots and bookings,
+encrypted notes and prescriptions, patient-controlled consent, emergency access and a
+tamper-evident audit log. See the [plan](docs/PLAN.md).
 
 ## Quick start
 
@@ -34,9 +34,20 @@ Check the app at <http://localhost:8080/actuator/health>, the only endpoint open
 Keycloak is at <http://localhost:8081>. Both listen on this machine only, over plain HTTP, with
 Keycloak in development mode. This setup is not for deployment.
 
-The app stores slots, bookings and clinical records in PostgreSQL and creates the tables with Flyway
-at start. The database keeps its data in a Docker volume, which remembers the password it was first
-created with: if `.env` is recreated later, the app can no longer sign in to the old database.
+The app stores its data in PostgreSQL. Before the app starts, the one-shot `migrate` service creates
+or upgrades the tables with Flyway, signed in as the owner (`POSTGRES_USER`), and creates or updates
+the restricted role `clinic_runtime`. The app signs in only as that role
+(`DB_RUNTIME_PASSWORD`) and refuses to start with the owner, a superuser or any wider right. The
+database keeps its data in a Docker volume, which remembers the owner password it was first created
+with: if `.env` is recreated later, `migrate` can no longer sign in to the old database.
+
+The audit log's head is a file on a second volume, `audit_head`. See [Audit log](#audit-log).
+
+### Upgrading an existing install
+
+Back up the database, then run the setup script again. It adds `DB_RUNTIME_PASSWORD` to `.env`,
+`migrate` upgrades the database in place, and the app starts. No volume has to be reset. If the stack
+does not start, see `docker compose logs migrate`.
 
 Recreating `.env` also generates a new clinical key (see [Encryption keys](#encryption-keys)). Records
 written under the old key cannot be read with it, and the app refuses to start on them. Keep a copy
@@ -64,6 +75,7 @@ Send the `access_token` as `Authorization: Bearer <token>`.
 | `POST /api/admin/users` | admin | `username`, `email`, `firstName`, `lastName`, `role` |
 | `PUT /api/admin/users/{id}/enabled` | admin | `enabled` |
 | `PUT /api/admin/users/{id}/role` | admin | `role` |
+| `GET /api/admin/audit/verify` | admin | |
 
 Creating a user returns a one-time password, shown only once. The new user must change it at
 <http://localhost:8081/realms/clinic/account> before signing in (at least 12 characters).
@@ -94,7 +106,8 @@ their current access token expires.
   status. A failed request does not use up the key.
 - Slots and bookings of other users answer 404, like missing ones.
 - Errors are problem details with the reason in `detail`: 400 invalid input, 409 conflict or limit,
-  422 key already used for another slot, 413 body over 16 KB, 503 no database connection.
+  422 key already used for another slot, 413 body over 16 KB (64 KB for new notes and
+  prescriptions), 503 no database connection or no audit log.
 - Lists take `page` (from 0) and `size` (at most 50, the default). The slot lists show upcoming
   slots; the booking lists show the latest appointments first. `GET /api/doctor/bookings` also takes
   `status` (`REQUESTED`, `ACCEPTED`, `REFUSED` or `CANCELLED`).
@@ -110,17 +123,103 @@ not remove their open slots, which stay bookable.
 | `POST /api/prescriptions` | doctor | `patientId`, `appointmentId`, `medication`, `dose`, `instructions`; header `Idempotency-Key` |
 | `GET /api/notes`, `GET /api/notes/{id}` | patient | |
 | `GET /api/prescriptions`, `GET /api/prescriptions/{id}` | patient | |
+| `GET /api/doctor/patients/{patientId}/notes`, `.../notes/{id}` | doctor with consent | |
+| `GET /api/doctor/patients/{patientId}/prescriptions`, `.../prescriptions/{id}` | doctor with consent | |
 | `POST /api/admin/clinical-records/rotate` | admin | |
 
 - `appointmentId` is the id of a booking. It must be accepted, between this doctor and this patient,
   and its slot must have started and ended no more than 24 hours ago. Anything else answers 404.
-- Text limits: `content` 4000 characters, `medication` and `dose` 200, `instructions` 2000.
+- Text limits: `content` 4000 characters, `medication` and `dose` 200, `instructions` 2000. A
+  character is a Unicode code point, so an emoji counts once. These two routes accept bodies up to
+  64 KB, the others 16 KB.
 - `Idempotency-Key` is a UUID, unique per doctor. Repeating a successful request with the same key
   returns the same `id`, even after the 24 hours. The same key with anything different answers 422.
 - Records cannot be edited or deleted.
 - Patients see only their own records, newest first, with `page` and `size` as above. Another
   patient's record answers 404, like a missing one. Admins get 403.
 - A stored record that fails its integrity check answers 500, and so does a list that contains it.
+
+### Consent
+
+| Request | Role | Input |
+|---|---|---|
+| `PUT /api/consents/{doctorId}` | patient | |
+| `DELETE /api/consents/{doctorId}` | patient | |
+| `GET /api/consents` | patient | |
+
+- A grant lets that doctor read **all** of the patient's notes and prescriptions, including ones
+  written by others, until the patient revokes it. It does not expire. The doctor id is not checked
+  against Keycloak.
+- Without a grant a doctor's read answers 403, whether or not the record exists. Revocation applies
+  to the next request; a read already in progress finishes first.
+- Writing a note or prescription needs no consent: it stays limited to the appointment window.
+
+### Emergency access (break-glass)
+
+| Request | Role | Input |
+|---|---|---|
+| `POST /api/admin/patients/{patientId}/break-glass` | admin | `reason` |
+| `GET /api/break-glass` | patient | |
+
+- This is the only way an admin reads clinical data. It needs no consent and answers
+  `{"id": ..., "notes": [...], "prescriptions": [...]}`, with `page` and `size` as above. Every page
+  is a new access with its own reason, entry and listing.
+- `reason` is 10 to 500 characters. It is stored encrypted, like a record.
+- The patient sees each access with its time, the admin's id and the reason.
+
+## Audit log
+
+Every record read and write, consent change, emergency access, key rotation and admin user change is
+written to `audit_log`, and so is every denied request: each 401 and 403, and each 404 that refuses
+access to a record, an appointment, or a booking or slot that is not the caller's. A doctor removing
+their own already removed slot, and booking a slot that is not available, are not denials. All
+requests without a valid token (401) are one kind: nothing of the token or the request is kept.
+Entries hold ids, roles, actions, outcomes and times, never clinical text, reasons, user names or
+request paths. A patient listing their own consents or emergency accesses is not recorded.
+
+- Each entry is chained to the one before by a SHA-256 hash. The app's database role may only add and
+  read entries.
+- An access and its entry share one transaction, and the newest entry is then recorded in the head
+  file. If either cannot be written, the request answers 503 and returns no data.
+- If only the head file fails, the database change is already committed despite the 503. Repeating a
+  record write with the same `Idempotency-Key`, or a consent change, does no harm. **Repeating an
+  emergency read does**: every such attempt is a further access in the patient's list, even though no
+  data was returned.
+- An admin user change is recorded before Keycloak is called (`INTENT`) and after (`SUCCEEDED` or
+  `FAILED`). An intent with no outcome means the result is unknown. If the head file fails for the
+  intent, Keycloak is not called, and the log keeps an `INTENT` for a change that never happened.
+- A denied request is refused even if it cannot be recorded. The first denial of a kind (same user,
+  action, patient, target and reason) is written at once; identical ones in the following minute are
+  written as one entry with a count. Failed writes are retried. **Counts not yet written are lost if
+  the process is killed**, or if the log cannot be written at shutdown. If more than 1000 kinds are
+  pending and none can be written, further ones are counted together without user or ids.
+- `GET /api/admin/audit/verify` rechecks the whole chain against the head file and answers
+  `{"valid": true, "entries": 42, "problem": null, "sequence": null}`. A false result names the first
+  problem and where it is. It also compares each emergency access the patient can see (admin, time and
+  reason) with its entry.
+
+The head is what reveals entries cut from the end of the log, so run **one app instance** and protect
+the `audit_head` volume. Anyone with access to the host or the running app can rewrite both. For a
+check they cannot reach, copy the head file elsewhere from time to time and compare.
+
+### Re-anchoring
+
+If the head file is lost while entries exist, or no longer matches the log, everything that needs an
+audit entry answers 503. A mismatch means entries were removed or changed: **find out why first**.
+Re-anchoring accepts the log as it is. It checks that the chain is consistent in itself, but cannot
+tell whether entries were cut from the end.
+
+1. `docker compose stop app`
+2. If a head file exists, it is evidence. Move it aside and keep it (in Git Bash, put
+   `MSYS_NO_PATHCONV=1` in front):
+
+   ```bash
+   docker compose run --rm --no-deps --entrypoint sh app -c 'mv /var/lib/clinic/audit/head /var/lib/clinic/audit/head.$(date +%s)'
+   ```
+
+3. `docker compose run --rm app reanchor`. It refuses to replace a head file or to anchor a broken
+   chain, and records the re-anchoring in the log.
+4. `docker compose up -d app`
 
 ## Encryption keys
 
@@ -165,7 +264,8 @@ under the next one.
 
    ```sql
    select 'notes', id from notes where key_version < 2
-   union all select 'prescriptions', id from prescriptions where key_version < 2;
+   union all select 'prescriptions', id from prescriptions where key_version < 2
+   union all select 'break_glass', id from break_glass where key_version < 2;
    ```
 
    Restore such a row from a backup that reads correctly, then rotate again. The app has no way to
@@ -175,7 +275,8 @@ under the next one.
    `CLINICAL_KEK_KEYS_JSON`. Check with:
 
    ```sql
-   select key_version from notes union select key_version from prescriptions;
+   select key_version from notes union select key_version from prescriptions
+   union select key_version from break_glass;
    ```
 
 Rotation protects against a leaked KEK only for the future. It does not help if a data key has
@@ -187,9 +288,13 @@ leaked, or if someone already holds both an old KEK and an old copy of the datab
 2. Restore the whole database, including `clinical_key_check`, from one backup. Keep the same Keycloak
    users: records belong to their ids.
 3. Configure every key version that the records in that backup use, with the same version numbers.
-4. Start the app. If it stops with a clinical KEK error, the keys or the check values do not match the
-   records: supply the right ones. Do not edit or delete the check values.
-5. If the backup predates a rotation, rotate again.
+4. Run `migrate` (starting the stack does), then start the app. If it stops with a clinical KEK error,
+   the keys or the check values do not match the records: supply the right ones. Do not edit or delete
+   the check values.
+5. A restored database is usually behind the audit head, so audited requests answer 503. Keep the old
+   head file and [re-anchor](#re-anchoring). The same applies if the database volume is reset and the
+   `audit_head` volume is not.
+6. If the backup predates a rotation, rotate again.
 
 ## Run tests
 

@@ -8,9 +8,12 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import java.time.Instant;
 import java.util.UUID;
+import org.hibernate.annotations.DynamicUpdate;
 
 /** A period a doctor offers. Removal only changes the status, so bookings keep their slot. */
 @Entity
+// The database role may update only the columns that change.
+@DynamicUpdate
 class Slot {
 
     enum Status {

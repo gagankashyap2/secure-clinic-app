@@ -1,5 +1,7 @@
 package io.github.gagankashyap2.clinic.record;
 
+import io.github.gagankashyap2.clinic.audit.AuditAction;
+import io.github.gagankashyap2.clinic.audit.AuditLog;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -29,7 +31,11 @@ class ClinicalRecordRotationService {
     private final TransactionTemplate transaction;
     private final ClinicalRecordCrypto crypto;
 
-    ClinicalRecordRotationService(JdbcClient sql, TransactionTemplate transaction, ClinicalRecordCrypto crypto) {
+    private final AuditLog audit;
+
+    ClinicalRecordRotationService(JdbcClient sql, TransactionTemplate transaction, ClinicalRecordCrypto crypto,
+            AuditLog audit) {
+        this.audit = audit;
         this.sql = sql;
         this.transaction = transaction;
         this.crypto = crypto;
@@ -38,6 +44,9 @@ class ClinicalRecordRotationService {
     Result rotate() {
         int rotated = 0;
         int failed = 0;
+        // Nothing is re-wrapped unless the run can be recorded.
+        transaction.executeWithoutResult(
+                status -> audit.allowed(AuditAction.KEY_ROTATION, null, null, "STARTED", 1));
         for (RecordType type : RecordType.values()) {
             UUID after = new UUID(0, 0);
             Batch batch;
@@ -82,6 +91,10 @@ class ClinicalRecordRotationService {
                     .param("id", row.id())
                     .update();
             rotated++;
+        }
+        if (rotated > 0) {
+            // With the batch, so that the log counts exactly the rows that changed.
+            audit.allowed(AuditAction.KEY_ROTATION, null, null, type.name(), rotated);
         }
         UUID lastId = rows.isEmpty() ? after : rows.getLast().id();
         return new Batch(rotated, failed, rows.size(), lastId);

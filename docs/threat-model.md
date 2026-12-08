@@ -14,7 +14,15 @@ Clinical notes, prescriptions and attachments; user identities and roles; consen
 |---|---|---|---|
 | Spoofing | Forged or replayed token | Verify signature, issuer, audience and expiry; short-lived tokens; TLS in any non-local deployment | 2 |
 | Spoofing | Password guessing | Keycloak brute-force protection | 2 |
-| Tampering | Audit entries edited or deleted | Hash chain with verify endpoint; app database user cannot update or delete audit rows; chain head recorded outside the database | 5 |
+| Tampering | Audit entries edited or deleted | Hash chain with verify endpoint; app database role may only select and insert audit rows, owns nothing and is checked at start; chain head recorded outside the database and checked on every append | 5 |
+| Tampering | Running app's database credential misused | Separate one-shot migration step holds the owner password; runtime role has per-table and per-column rights only | 5 |
+| Repudiation | Clinical data returned without a trace | Access and entry share a transaction; nothing is returned unless the entry commits and the head advances | 5 |
+| Information disclosure | Doctor reads a patient who did not agree | Consent read and share-locked on every doctor read; revocation applies to the next request | 5 |
+| Information disclosure | Audit log or break-glass reason reveals clinical data | Entries hold ids and codes only, no paths or free text; the reason is encrypted outside the chain | 5 |
+| Denial of service | Denied requests flood the audit log | Identical denials within a minute become one counted entry; all requests without a valid token are one kind; bounded memory | 5 |
+| Spoofing | Probing with missing or forged tokens, or for other users' bookings and slots | Every 401, 403 and ownership 404 is recorded | 5 |
+| Tampering | Emergency access shown to the patient is changed or invented | Verify compares admin, time and reason with the entry and reports an access that has none | 5 |
+| Information disclosure | Runtime database password in the database server's log | The migration step sends a SCRAM verifier, never the password | 5 |
 | Tampering | Ciphertext copied onto another patient's record | AES-GCM additional data binds each field to record type, record, patient and field, and each wrapped data key to record type, record, patient and key version | 4 |
 | Tampering | Wrong or replaced key-encryption key configured | Startup fails if a version in use is missing or a key does not match its stored check value | 4 |
 | Tampering | Record written without a current appointment | Accepted booking of this doctor and patient, from slot start to 24 hours after its end, share-locked until the write commits | 4 |
@@ -41,6 +49,15 @@ Clinical notes, prescriptions and attachments; user identities and roles; consen
 - One record that fails to decrypt fails the whole list that contains it.
 - The log test covers specific verbose settings. Raising other loggers, or overriding the pinned ones, can put request data in the log; Hibernate bind (`org.hibernate.orm.jdbc.bind`) or Spring JDBC tracing would log patient, doctor and record ids.
 - Someone with full database control can rewrite the whole audit chain; only the externally recorded head reveals it.
+- Someone with access to the host or the running app can rewrite the chain and the head file together. The app can also insert false entries.
+- The head file is local, so only one app instance is supported. Losing it stops audited requests until an operator re-anchors, and re-anchoring cannot detect entries already cut from the end.
+- An entry committed but never written to the head (a stop between the two) could be removed unnoticed.
+- A killed process, or a log that cannot be written at shutdown, loses the counts of repeated denials not yet written. A denial is still refused when it cannot be recorded.
+- A flood of distinct denied requests (for example random record, booking or slot ids) writes one entry each; there is no rate limit.
+- Entries for requests without a valid token say how many there were, not who sent them or what they asked for. Anyone who can reach the API can cause them.
+- When only the head file cannot be written, the request answers 503 although its change is committed: a retried emergency read adds another access, and a user change can leave an intent although Keycloak was never called.
+- Every audited request takes one database lock in turn, which limits throughput.
+- Consent covers all of a patient's records, does not expire and does not check that the doctor id belongs to a doctor.
 - A malicious Keycloak administrator can impersonate any user.
 - Keycloak's user-management right also allows password resets, so a stolen service account secret allows account takeover.
 - Rate limiting is documented but depends on an edge proxy that the local setup does not include.

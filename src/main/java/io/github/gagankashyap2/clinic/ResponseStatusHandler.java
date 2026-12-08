@@ -1,5 +1,7 @@
 package io.github.gagankashyap2.clinic;
 
+import io.github.gagankashyap2.clinic.audit.AuditedRefusal;
+import io.github.gagankashyap2.clinic.audit.DenialRecorder;
 import io.github.gagankashyap2.clinic.record.ClinicalRecordCryptoException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -11,8 +13,18 @@ import org.springframework.web.server.ResponseStatusException;
 @RestControllerAdvice
 class ResponseStatusHandler {
 
+    private final DenialRecorder denials;
+
+    ResponseStatusHandler(DenialRecorder denials) {
+        this.denials = denials;
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     ProblemDetail refused(ResponseStatusException refusal) {
+        // The refused request's transaction has rolled back by now.
+        if (refusal instanceof AuditedRefusal denial) {
+            denials.record(denial.action(), denial.patientId(), denial.targetId(), denial.code());
+        }
         return ProblemDetail.forStatusAndDetail(refusal.getStatusCode(), refusal.getReason());
     }
 

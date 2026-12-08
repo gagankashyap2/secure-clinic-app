@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Completes .env (adds missing keys, replaces change-me placeholders with random values, leaves every
-# other value alone), starts the stack and adds demo users.
+# other value alone), starts the stack and adds demo users. Safe to run again on an existing install:
+# the stack's one-shot migrate step upgrades the database before the app starts.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -51,7 +52,10 @@ trap 'rm -f "$completed"' EXIT
 complete_env > "$completed"
 cat "$completed" > .env
 
-docker compose up -d --build --wait
+if ! docker compose up -d --build --wait; then
+  echo "The stack did not start. If the migrate step failed, see: docker compose logs migrate" >&2
+  exit 1
+fi
 
 export MSYS_NO_PATHCONV=1 # keep Git Bash from rewriting container paths
 docker compose cp scripts/demo-users.sh keycloak:/tmp/demo-users.sh

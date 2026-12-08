@@ -4,6 +4,7 @@ import java.io.InputStream;
 import java.util.List;
 import java.util.UUID;
 import io.github.gagankashyap2.clinic.appointment.Paging;
+import io.github.gagankashyap2.clinic.audit.Actor;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -14,8 +15,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 @RestController
@@ -83,24 +82,35 @@ class ClinicalRecordController {
         return records.prescriptionFor(id(patient), id);
     }
 
-    /** Parses the body here: the framework's parse errors quote the input and would reach the log. */
     private <T> T read(InputStream body, Class<T> type) {
-        try {
-            T request = json.readValue(body, type);
-            if (request != null) {
-                return request;
-            }
-        } catch (JacksonException invalid) {
-            // Reported below, without the parser's message.
-        }
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid request");
+        return RequestBodies.read(json, body, type);
+    }
+
+    @GetMapping("/api/doctor/patients/{patientId}/notes")
+    List<ClinicalRecordService.NoteView> patientNotes(Authentication doctor, @PathVariable UUID patientId,
+            @Valid Paging paging) {
+        return records.notesForDoctor(id(doctor), patientId, paging.pageable());
+    }
+
+    @GetMapping("/api/doctor/patients/{patientId}/notes/{id}")
+    ClinicalRecordService.NoteView patientNote(Authentication doctor, @PathVariable UUID patientId,
+            @PathVariable UUID id) {
+        return records.noteForDoctor(id(doctor), patientId, id);
+    }
+
+    @GetMapping("/api/doctor/patients/{patientId}/prescriptions")
+    List<ClinicalRecordService.PrescriptionView> patientPrescriptions(Authentication doctor,
+            @PathVariable UUID patientId, @Valid Paging paging) {
+        return records.prescriptionsForDoctor(id(doctor), patientId, paging.pageable());
+    }
+
+    @GetMapping("/api/doctor/patients/{patientId}/prescriptions/{id}")
+    ClinicalRecordService.PrescriptionView patientPrescription(Authentication doctor, @PathVariable UUID patientId,
+            @PathVariable UUID id) {
+        return records.prescriptionForDoctor(id(doctor), patientId, id);
     }
 
     private static UUID id(Authentication user) {
-        try {
-            return UUID.fromString(user.getName());
-        } catch (IllegalArgumentException invalidSubject) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Invalid user identity");
-        }
+        return Actor.requireId(user);
     }
 }
