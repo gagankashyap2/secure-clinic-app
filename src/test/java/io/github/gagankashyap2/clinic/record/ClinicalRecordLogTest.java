@@ -33,6 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "logging.level.web=TRACE",
     "logging.level.org.springframework.web=TRACE",
+    "logging.level.org.springframework.security=DEBUG",
     "logging.level.org.apache.coyote=TRACE"
 })
 @ExtendWith(OutputCaptureExtension.class)

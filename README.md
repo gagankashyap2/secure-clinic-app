@@ -27,7 +27,8 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 
 Keycloak imports the realm only into a new container. After `keycloak/clinic-realm.json` changes,
 run `docker compose up -d --force-recreate keycloak` and the setup script again; this discards
-the local Keycloak users.
+the local Keycloak users. Clinical records belong to those user ids, so the new users cannot read
+them.
 
 Check the app at <http://localhost:8080/actuator/health>, the only endpoint open without a token.
 Keycloak is at <http://localhost:8081>. Both listen on this machine only, over plain HTTP, with
@@ -141,12 +142,15 @@ the database, and keep old KEKs for as long as any backup that needs them.
 The setup script generates version 1 into `.env`. The app does not start if the active version is
 missing, if a version used by stored records is missing, or if a key differs from the one first used
 under its version number (a check value per version is stored in the database). Never reuse a version
-number for another key.
+number for another key. A mistyped key that the app has started with takes that number: correct it
+under the next one.
 
 ### Rotation
 
 1. Back up the database and the current keys.
-2. Generate a key, for example with `openssl rand -base64 32`.
+2. Generate a key, for example with `openssl rand -base64 32`. **Back it up apart from the database,
+   and check you can read the copy back, before going on.** After rotation the old key cannot open
+   anything that was re-wrapped.
 3. Add it to `CLINICAL_KEK_KEYS_JSON` as the next version, leaving the active version unchanged:
    `{"1":"<old key>","2":"<new key>"}`. Restart **every** instance (locally,
    `docker compose up -d app`). Distribute the new key everywhere before activating it: an instance
@@ -154,9 +158,19 @@ number for another key.
 4. Set `CLINICAL_KEK_ACTIVE_VERSION=2` and restart every instance.
 5. Once no instance runs with the old active version, send `POST /api/admin/clinical-records/rotate`
    with an admin token. It re-wraps the data keys of all older records, leaving the encrypted fields
-   as they are, and answers counts only: `{"rotated":12,"failed":0}`. It is safe to repeat.
-6. `failed` counts rows that could not be unwrapped and were left as they were. Keep the old key
-   until you have investigated them.
+   as they are, and answers counts only: `{"rotated":12,"failed":0}`. It is safe to repeat. It is one
+   long request: if it times out, wait for it to finish, then send it again.
+6. `failed` counts rows that could not be unwrapped and were left as they were. Find them, for
+   active version 2, with:
+
+   ```sql
+   select 'notes', id from notes where key_version < 2
+   union all select 'prescriptions', id from prescriptions where key_version < 2;
+   ```
+
+   Restore such a row from a backup that reads correctly, then rotate again. The app has no way to
+   delete a record, and it does not start without every key that a stored row names, so keep the
+   old key while any such row remains.
 7. When no record uses the old version and no backup you might restore needs it, remove it from
    `CLINICAL_KEK_KEYS_JSON`. Check with:
 
@@ -169,11 +183,13 @@ leaked, or if someone already holds both an old KEK and an old copy of the datab
 
 ### Restore
 
-1. Restore the whole database, including `clinical_key_check`.
-2. Configure every key version that the records in that backup use, with the same version numbers.
-3. Start the app. If it stops with a clinical KEK error, the keys do not match the backup: supply the
-   right ones. Do not edit or delete the check values.
-4. If the backup predates a rotation, rotate again.
+1. Stop every app instance; keys are checked only at start.
+2. Restore the whole database, including `clinical_key_check`, from one backup. Keep the same Keycloak
+   users: records belong to their ids.
+3. Configure every key version that the records in that backup use, with the same version numbers.
+4. Start the app. If it stops with a clinical KEK error, the keys or the check values do not match the
+   records: supply the right ones. Do not edit or delete the check values.
+5. If the backup predates a rotation, rotate again.
 
 ## Run tests
 

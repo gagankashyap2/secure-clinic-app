@@ -107,7 +107,8 @@ class ClinicalRecordCryptoTest {
                 .hasMessage("The active clinical KEK is not configured");
         String shortKey = Base64.getEncoder().encodeToString(new byte[16]);
         for (String keyring : new String[] {"", "{}", "{\"1\": " + key, "{\"one\":\"" + key + "\"}",
-                "{\"1\":\"" + key + "!\"}", "{\"1\":\"" + shortKey + "\"}"}) {
+                "{\"1\":\"" + key + "!\"}", "{\"1\":\"" + shortKey + "\"}",
+                "{\"1\":\"" + key + "\",\"1\":\"" + key + "\"}"}) {
             assertThatThrownBy(() -> EnvironmentKeyProvider.fromJson(1, keyring, json))
                     .isInstanceOf(IllegalStateException.class)
                     .hasNoCause()

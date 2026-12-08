@@ -39,7 +39,7 @@ Clinical notes, prescriptions and attachments; user identities and roles; consen
 - Ids, the writing doctor and timestamps on a record are neither encrypted nor authenticated, so someone with database write access can change them, or delete records, unnoticed.
 - Re-wrapping data keys does not help if a data key itself has leaked.
 - One record that fails to decrypt fails the whole list that contains it.
-- The log test covers specific verbose settings. Raising other loggers, or overriding the pinned ones, can put request data in the log.
+- The log test covers specific verbose settings. Raising other loggers, or overriding the pinned ones, can put request data in the log; Hibernate bind (`org.hibernate.orm.jdbc.bind`) or Spring JDBC tracing would log patient, doctor and record ids.
 - Someone with full database control can rewrite the whole audit chain; only the externally recorded head reveals it.
 - A malicious Keycloak administrator can impersonate any user.
 - Keycloak's user-management right also allows password resets, so a stolen service account secret allows account takeover.

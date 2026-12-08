@@ -9,6 +9,7 @@ import java.util.Set;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -43,7 +44,10 @@ final class EnvironmentKeyProvider implements KeyProvider {
         }
         Map<String, String> encodedKeys;
         try {
-            encodedKeys = json.readValue(keysJson, new TypeReference<>() {});
+            // A repeated version would otherwise drop all but the last of its keys.
+            encodedKeys = json.readerFor(new TypeReference<Map<String, String>>() {})
+                    .with(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+                    .readValue(keysJson);
         } catch (JacksonException invalidKeyring) {
             throw new IllegalStateException("Clinical KEK keyring is invalid");
         }
