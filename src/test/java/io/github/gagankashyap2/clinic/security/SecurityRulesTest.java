@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.nimbusds.jwt.JWTClaimsSet;
 import io.github.gagankashyap2.clinic.TestDatabase;
+import io.github.gagankashyap2.clinic.TestClinicalCrypto;
 import io.github.gagankashyap2.clinic.TestTokens;
 import java.time.Duration;
 import java.time.Instant;
@@ -44,6 +45,7 @@ class SecurityRulesTest {
     static void properties(DynamicPropertyRegistry registry) {
         TestTokens.register(registry);
         TestDatabase.register(registry);
+        TestClinicalCrypto.register(registry);
         // Nothing listens here: an allowed admin request fails downstream instead of reaching a Keycloak.
         registry.add("clinic.keycloak.url", () -> "http://127.0.0.1:1");
     }
@@ -146,11 +148,17 @@ class SecurityRulesTest {
         Instant start = Instant.now().plus(Duration.ofDays(1));
         String period = "{\"start\":\"%s\",\"end\":\"%s\"}".formatted(start, start.plus(Duration.ofMinutes(30)));
         String newBooking = "{\"slotId\":\"" + UUID.randomUUID() + "\"}";
+        String note = "{\"patientId\":\"" + UUID.randomUUID() + "\",\"appointmentId\":\""
+                + UUID.randomUUID() + "\",\"content\":\"synthetic note\"}";
+        String prescription = "{\"patientId\":\"" + UUID.randomUUID() + "\",\"appointmentId\":\""
+                + UUID.randomUUID() + "\",\"medication\":\"synthetic medication\",\"dose\":\"1 unit\","
+                + "\"instructions\":\"synthetic instructions\"}";
         // An admin passes authorization and then gets 502, because no Keycloak is running. A permitted
         // appointment request for a random id gets 404.
         return Stream.of(
                         new Object[] {HttpMethod.GET, "/api/me", "", 200, 200, 200},
                         new Object[] {HttpMethod.POST, "/api/admin/users", account, 403, 403, 502},
+                        new Object[] {HttpMethod.POST, "/api/admin/clinical-records/rotate", "", 403, 403, 200},
                         new Object[] {HttpMethod.PUT, id + "/enabled", "{\"enabled\":false}", 403, 403, 502},
                         new Object[] {HttpMethod.PUT, id + "/role", "{\"role\":\"ADMIN\"}", 403, 403, 502},
                         new Object[] {HttpMethod.POST, "/api/slots", period, 403, 201, 403},
@@ -161,6 +169,12 @@ class SecurityRulesTest {
                         new Object[] {HttpMethod.POST, "/api/bookings", newBooking, 404, 403, 403},
                         new Object[] {HttpMethod.GET, "/api/bookings", "", 200, 403, 403},
                         new Object[] {HttpMethod.GET, booking, "", 404, 403, 403},
+                        new Object[] {HttpMethod.POST, "/api/notes", note, 403, 404, 403},
+                        new Object[] {HttpMethod.GET, "/api/notes", "", 200, 403, 403},
+                        new Object[] {HttpMethod.GET, "/api/notes/" + UUID.randomUUID(), "", 404, 403, 403},
+                        new Object[] {HttpMethod.POST, "/api/prescriptions", prescription, 403, 404, 403},
+                        new Object[] {HttpMethod.GET, "/api/prescriptions", "", 200, 403, 403},
+                        new Object[] {HttpMethod.GET, "/api/prescriptions/" + UUID.randomUUID(), "", 404, 403, 403},
                         new Object[] {HttpMethod.POST, booking + "/cancel", "", 404, 403, 403},
                         new Object[] {HttpMethod.POST, booking + "/accept", "", 403, 404, 403},
                         new Object[] {HttpMethod.POST, booking + "/refuse", "", 403, 404, 403})

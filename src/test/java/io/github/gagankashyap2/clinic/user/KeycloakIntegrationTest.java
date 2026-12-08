@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import io.github.gagankashyap2.clinic.TestDatabase;
+import io.github.gagankashyap2.clinic.TestClinicalCrypto;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -88,6 +89,7 @@ class KeycloakIntegrationTest {
         registry.add("clinic.keycloak.url", KeycloakIntegrationTest::keycloakUrl);
         registry.add("clinic.keycloak.client-secret", () -> SERVICE_SECRET);
         TestDatabase.register(registry);
+        TestClinicalCrypto.register(registry);
     }
 
     @Test
@@ -335,6 +337,7 @@ class KeycloakIntegrationTest {
         assertThat(routes).containsExactlyInAnyOrder(
                 "[GET] /api/me",
                 "[POST] /api/admin/users",
+                "[POST] /api/admin/clinical-records/rotate",
                 "[PUT] /api/admin/users/{id}/enabled",
                 "[PUT] /api/admin/users/{id}/role",
                 "[POST] /api/slots",
@@ -347,7 +350,13 @@ class KeycloakIntegrationTest {
                 "[GET] /api/bookings/{id}",
                 "[POST] /api/bookings/{id}/cancel",
                 "[POST] /api/bookings/{id}/accept",
-                "[POST] /api/bookings/{id}/refuse");
+                "[POST] /api/bookings/{id}/refuse",
+                "[POST] /api/notes",
+                "[GET] /api/notes",
+                "[GET] /api/notes/{id}",
+                "[POST] /api/prescriptions",
+                "[GET] /api/prescriptions",
+                "[GET] /api/prescriptions/{id}");
     }
 
     @Test

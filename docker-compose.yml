@@ -16,6 +16,8 @@ services:
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/clinic/protocol/openid-connect/certs
       KEYCLOAK_URL: http://keycloak:8080
       KEYCLOAK_SERVICE_CLIENT_SECRET: ${CLINIC_SERVICE_CLIENT_SECRET:?CLINIC_SERVICE_CLIENT_SECRET must be set in .env}
+      CLINICAL_KEK_ACTIVE_VERSION: ${CLINICAL_KEK_ACTIVE_VERSION:-1}
+      CLINICAL_KEK_KEYS_JSON: ${CLINICAL_KEK_KEYS_JSON:?CLINICAL_KEK_KEYS_JSON must be set in .env}
     ports:
       - "127.0.0.1:8080:8080"
 

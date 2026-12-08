@@ -20,6 +20,7 @@ class HealthEndpointTest {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         TestDatabase.register(registry);
+        TestClinicalCrypto.register(registry);
     }
 
     @Test
