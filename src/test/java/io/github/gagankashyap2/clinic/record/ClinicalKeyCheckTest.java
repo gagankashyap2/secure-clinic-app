@@ -36,7 +36,7 @@ class ClinicalKeyCheckTest {
     private final String database = TestDatabase.newDatabase();
 
     @ParameterizedTest
-    @ValueSource(strings = {"notes", "prescriptions"})
+    @ValueSource(strings = {"notes", "prescriptions", "break_glass"})
     void aMissingKeyUsedByRecordsStopsStartup(String type) {
         try (var context = start(2, keyring(ONE, TWO))) {
             store(context, type);
@@ -59,7 +59,7 @@ class ClinicalKeyCheckTest {
     void aKeyInUseWithoutItsCheckValueStopsStartup() {
         try (var context = start(1, keyring(ONE, null))) {
             store(context, "notes");
-            context.getBean(JdbcClient.class).sql("delete from clinical_key_check").update();
+            TestDatabase.owner(database).sql("delete from clinical_key_check").update();
         }
 
         assertStops(1, keyring(ONE, null), MISSING);
@@ -121,7 +121,13 @@ class ClinicalKeyCheckTest {
         UUID patient = UUID.randomUUID();
         UUID id = UUID.randomUUID();
         UUID appointment = ClinicalFixtures.appointment(sql, doctor, patient, "ACCEPTED");
-        if (type.equals("notes")) {
+        if (type.equals("break_glass")) {
+            sql.sql("insert into break_glass values (:id, :patient, :admin, now(), 2, '', '', '', '')")
+                    .param("id", id)
+                    .param("patient", patient)
+                    .param("admin", UUID.randomUUID())
+                    .update();
+        } else if (type.equals("notes")) {
             var envelope = crypto.encrypt(RecordType.NOTE, id, patient, Map.of("content", "synthetic"));
             context.getBean(NoteRepository.class).saveAndFlush(
                     new Note(id, patient, doctor, appointment, UUID.randomUUID(), Instant.now(), envelope));
@@ -143,6 +149,7 @@ class ClinicalKeyCheckTest {
                 "--spring.datasource.url=" + database,
                 "--spring.datasource.username=" + TestDatabase.username(),
                 "--spring.datasource.password=" + TestDatabase.password(),
+                "--clinic.audit.head-file=" + TestDatabase.headFile(database),
                 "--clinic.crypto.active-version=" + activeVersion,
                 "--clinic.crypto.keys-json=" + keys);
     }

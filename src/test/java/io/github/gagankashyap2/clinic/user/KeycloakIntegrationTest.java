@@ -356,7 +356,17 @@ class KeycloakIntegrationTest {
                 "[GET] /api/notes/{id}",
                 "[POST] /api/prescriptions",
                 "[GET] /api/prescriptions",
-                "[GET] /api/prescriptions/{id}");
+                "[GET] /api/prescriptions/{id}",
+                "[GET] /api/doctor/patients/{patientId}/notes",
+                "[GET] /api/doctor/patients/{patientId}/notes/{id}",
+                "[GET] /api/doctor/patients/{patientId}/prescriptions",
+                "[GET] /api/doctor/patients/{patientId}/prescriptions/{id}",
+                "[PUT] /api/consents/{doctorId}",
+                "[DELETE] /api/consents/{doctorId}",
+                "[GET] /api/consents",
+                "[POST] /api/admin/patients/{patientId}/break-glass",
+                "[GET] /api/break-glass",
+                "[GET] /api/admin/audit/verify");
     }
 
     @Test

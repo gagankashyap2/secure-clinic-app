@@ -153,6 +153,10 @@ class SecurityRulesTest {
         String prescription = "{\"patientId\":\"" + UUID.randomUUID() + "\",\"appointmentId\":\""
                 + UUID.randomUUID() + "\",\"medication\":\"synthetic medication\",\"dose\":\"1 unit\","
                 + "\"instructions\":\"synthetic instructions\"}";
+        String ofPatient = "/api/doctor/patients/" + UUID.randomUUID();
+        String consent = "/api/consents/" + UUID.randomUUID();
+        String breakGlass = "/api/admin/patients/" + UUID.randomUUID() + "/break-glass";
+        String reason = "{\"reason\":\"synthetic emergency reason\"}";
         // An admin passes authorization and then gets 502, because no Keycloak is running. A permitted
         // appointment request for a random id gets 404.
         return Stream.of(
@@ -177,7 +181,19 @@ class SecurityRulesTest {
                         new Object[] {HttpMethod.GET, "/api/prescriptions/" + UUID.randomUUID(), "", 404, 403, 403},
                         new Object[] {HttpMethod.POST, booking + "/cancel", "", 404, 403, 403},
                         new Object[] {HttpMethod.POST, booking + "/accept", "", 403, 404, 403},
-                        new Object[] {HttpMethod.POST, booking + "/refuse", "", 403, 404, 403})
+                        new Object[] {HttpMethod.POST, booking + "/refuse", "", 403, 404, 403},
+                        // A doctor without consent is refused before anything is looked up.
+                        new Object[] {HttpMethod.GET, ofPatient + "/notes", "", 403, 403, 403},
+                        new Object[] {HttpMethod.GET, ofPatient + "/notes/" + UUID.randomUUID(), "", 403, 403, 403},
+                        new Object[] {HttpMethod.GET, ofPatient + "/prescriptions", "", 403, 403, 403},
+                        new Object[] {HttpMethod.GET, ofPatient + "/prescriptions/" + UUID.randomUUID(), "",
+                            403, 403, 403},
+                        new Object[] {HttpMethod.PUT, consent, "", 204, 403, 403},
+                        new Object[] {HttpMethod.DELETE, consent, "", 204, 403, 403},
+                        new Object[] {HttpMethod.GET, "/api/consents", "", 200, 403, 403},
+                        new Object[] {HttpMethod.GET, "/api/break-glass", "", 200, 403, 403},
+                        new Object[] {HttpMethod.POST, breakGlass, reason, 403, 403, 200},
+                        new Object[] {HttpMethod.GET, "/api/admin/audit/verify", "", 403, 403, 200})
                 .flatMap(row -> Stream.of(
                         Arguments.of(row[0], row[1], row[2], null, 401),
                         Arguments.of(row[0], row[1], row[2], "UNMAPPED", 403),

@@ -1,5 +1,7 @@
 # Build output
 target/
+# The audit head of a local run outside Docker
+/data/
 *.log
 
 # Secrets and local configuration

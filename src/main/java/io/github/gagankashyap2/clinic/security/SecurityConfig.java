@@ -1,5 +1,6 @@
 package io.github.gagankashyap2.clinic.security;
 
+import io.github.gagankashyap2.clinic.audit.AuditingAccessDeniedHandler;
 import io.github.gagankashyap2.clinic.user.Role;
 import jakarta.servlet.DispatcherType;
 import java.time.Instant;
@@ -33,7 +34,7 @@ class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain apiSecurity(HttpSecurity http) {
+    SecurityFilterChain apiSecurity(HttpSecurity http, AuditingAccessDeniedHandler denied) {
         JwtAuthenticationConverter jwtConverter = new JwtAuthenticationConverter();
         jwtConverter.setJwtGrantedAuthoritiesConverter(new KeycloakRoleConverter());
 
@@ -71,8 +72,25 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/notes", "/api/notes/{id}",
                                 "/api/prescriptions", "/api/prescriptions/{id}")
                         .hasRole(Role.PATIENT.name())
+                        .requestMatchers(HttpMethod.GET, "/api/doctor/patients/{patientId}/notes",
+                                "/api/doctor/patients/{patientId}/notes/{id}",
+                                "/api/doctor/patients/{patientId}/prescriptions",
+                                "/api/doctor/patients/{patientId}/prescriptions/{id}")
+                        .hasRole(Role.DOCTOR.name())
+                        // Consent and emergency reads. A doctor's reads also need the patient's grant.
+                        .requestMatchers(HttpMethod.PUT, "/api/consents/{doctorId}").hasRole(Role.PATIENT.name())
+                        .requestMatchers(HttpMethod.DELETE, "/api/consents/{doctorId}").hasRole(Role.PATIENT.name())
+                        .requestMatchers(HttpMethod.GET, "/api/consents", "/api/break-glass")
+                        .hasRole(Role.PATIENT.name())
+                        .requestMatchers(HttpMethod.POST, "/api/admin/patients/{patientId}/break-glass")
+                        .hasRole(Role.ADMIN.name())
+                        .requestMatchers(HttpMethod.GET, "/api/admin/audit/verify").hasRole(Role.ADMIN.name())
                         .anyRequest().denyAll())
-                .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtConverter)))
+                // Every 403 from these rules is recorded.
+                .exceptionHandling(failures -> failures.accessDeniedHandler(denied))
+                .oauth2ResourceServer(server -> server
+                        .accessDeniedHandler(denied)
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtConverter)))
                 .build();
     }
 }

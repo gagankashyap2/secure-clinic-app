@@ -17,6 +17,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -47,6 +48,9 @@ class ClinicalRecordLogTest {
 
     @Autowired
     private JdbcClient sql;
+
+    @Value("${spring.datasource.url}")
+    private String url;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -80,6 +84,30 @@ class ClinicalRecordLogTest {
         }
         assertStatus(send("GET", "/api/notes/" + noteId, bearer(UUID.randomUUID(), "PATIENT"), null, null), 404);
 
+        // Consent, a doctor's reads, role denials, emergency reads and the log check.
+        UUID otherDoctor = UUID.randomUUID();
+        UUID admin = UUID.randomUUID();
+        String otherDoctorToken = bearer(otherDoctor, "DOCTOR");
+        String adminToken = bearer(admin, "ADMIN");
+        String ofPatient = "/api/doctor/patients/" + patient;
+        assertStatus(send("GET", ofPatient + "/notes", doctorToken, null, null), 403);
+        assertStatus(send("GET", ofPatient + "/prescriptions/" + prescriptionId, otherDoctorToken, null, null), 403);
+        assertStatus(send("PUT", "/api/consents/" + doctor, patientToken, null, null), 204);
+        assertStatus(send("GET", "/api/consents", patientToken, null, null), 200);
+        for (String path : new String[] {"/notes", "/notes/" + noteId, "/prescriptions",
+                "/prescriptions/" + prescriptionId}) {
+            assertStatus(send("GET", ofPatient + path, doctorToken, null, null), 200);
+        }
+        assertStatus(send("GET", "/api/notes/" + noteId, adminToken, null, null), 403);
+        assertStatus(send("DELETE", "/api/consents/" + doctor, patientToken, null, null), 204);
+        String breakGlass = "/api/admin/patients/" + patient + "/break-glass";
+        assertStatus(send("POST", breakGlass, adminToken, null, "{\"reason\":\"log-reason-marker text\"}"), 200);
+        assertStatus(send("POST", breakGlass, adminToken, null, "{\"reason\":\"logShort\"}"), 400);
+        assertStatus(send("POST", breakGlass, adminToken, null, "{\"reason\": logReasonWordMarker}"), 400);
+        assertStatus(send("POST", breakGlass, doctorToken, null, "{\"reason\":\"log-refused-marker text\"}"), 403);
+        assertStatus(send("GET", "/api/break-glass", patientToken, null, null), 200);
+        assertStatus(send("GET", "/api/admin/audit/verify", adminToken, null, null), 200);
+
         // Bare words: a JSON parser quotes the token it cannot read.
         for (String path : new String[] {"/api/notes", "/api/prescriptions"}) {
             for (String broken : new String[] {"{\"content\": logBareWordMarker}",
@@ -87,19 +115,25 @@ class ClinicalRecordLogTest {
                 assertStatus(send("POST", path, doctorToken, UUID.randomUUID(), broken), 400);
             }
         }
-        sql.sql("update notes set patient_id = :other").param("other", UUID.randomUUID()).update();
-        sql.sql("update prescriptions set dose_ciphertext = medication_ciphertext").update();
+        JdbcClient owner = TestDatabase.owner(url);
+        owner.sql("update notes set patient_id = :other").param("other", UUID.randomUUID()).update();
+        owner.sql("update prescriptions set dose_ciphertext = medication_ciphertext").update();
         assertStatus(send("GET", "/api/prescriptions/" + prescriptionId, patientToken, null, null), 500);
+        // The log cannot be written: the refusal and the failure are logged without any data.
+        owner.sql("alter table audit_log add constraint refuse_all check (false) not valid").update();
+        assertStatus(send("GET", "/api/notes", patientToken, null, null), 503);
+        assertStatus(send("GET", ofPatient + "/prescriptions", doctorToken, null, null), 403);
 
         assertThat(output.getAll())
                 // The verbose levels are in effect.
                 .contains("ExceptionHandlerExceptionResolver")
                 .doesNotContain("log-note-marker", "log-medication-marker", "log-dose-marker",
                         "log-instructions-marker", "log-changed-marker", "logBareWordMarker", "logUuidMarker",
-                        "logDocumentMarker")
+                        "logDocumentMarker", "log-reason-marker", "logShort", "logReasonWordMarker",
+                        "log-refused-marker")
                 .doesNotContain(patient.toString(), doctor.toString(), appointment.toString(), noteId.toString(),
-                        prescriptionId.toString())
-                .doesNotContain(doctorToken.substring(7), patientToken.substring(7),
+                        prescriptionId.toString(), otherDoctor.toString(), admin.toString())
+                .doesNotContain(doctorToken.substring(7), patientToken.substring(7), adminToken.substring(7),
                         TestClinicalCrypto.encodedVersionOneKey(), TestClinicalCrypto.encodedVersionTwoKey());
     }
 

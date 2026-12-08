@@ -1,5 +1,6 @@
 # Completes .env (adds missing keys, replaces change-me placeholders with random values, leaves every
-# other value alone), starts the stack and adds demo users.
+# other value alone), starts the stack and adds demo users. Safe to run again on an existing install:
+# the stack's one-shot migrate step upgrades the database before the app starts.
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
@@ -48,7 +49,12 @@ if ($changed -or $missing) {
     Write-Host 'Completed .env: added missing keys and random secrets.'
 }
 
-Invoke-Compose up -d --build --wait
+try {
+    Invoke-Compose up -d --build --wait
+} catch {
+    Write-Host 'The stack did not start. If the migrate step failed, see: docker compose logs migrate'
+    throw
+}
 Invoke-Compose cp scripts/demo-users.sh keycloak:/tmp/demo-users.sh
 Invoke-Compose exec -T keycloak bash /tmp/demo-users.sh
 Write-Host 'Ready. Demo users: demo-patient, demo-doctor, demo-admin. Their passwords are in .env.'

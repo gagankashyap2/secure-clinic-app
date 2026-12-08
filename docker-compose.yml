@@ -1,23 +1,44 @@
 services:
+  # Runs once before the app, as the schema owner: migrates, and creates or updates the restricted role
+  # the app connects as. The owner's password stays out of the running app.
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["migrate"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://${POSTGRES_HOST:-db}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:?POSTGRES_DB must be set in .env}
+      DB_OWNER_USERNAME: ${POSTGRES_USER:?POSTGRES_USER must be set in .env}
+      DB_OWNER_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      DB_RUNTIME_PASSWORD: ${DB_RUNTIME_PASSWORD:?DB_RUNTIME_PASSWORD must be set in .env}
+    healthcheck:
+      disable: true
+
   app:
     build:
       context: .
       dockerfile: Dockerfile
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       keycloak:
         condition: service_healthy
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://${POSTGRES_HOST:-db}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:?POSTGRES_DB must be set in .env}
-      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?POSTGRES_USER must be set in .env}
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      SPRING_DATASOURCE_USERNAME: clinic_runtime
+      SPRING_DATASOURCE_PASSWORD: ${DB_RUNTIME_PASSWORD:?DB_RUNTIME_PASSWORD must be set in .env}
       KEYCLOAK_ISSUER_URI: http://localhost:${KEYCLOAK_PORT:-8081}/realms/clinic
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/clinic/protocol/openid-connect/certs
       KEYCLOAK_URL: http://keycloak:8080
       KEYCLOAK_SERVICE_CLIENT_SECRET: ${CLINIC_SERVICE_CLIENT_SECRET:?CLINIC_SERVICE_CLIENT_SECRET must be set in .env}
       CLINICAL_KEK_ACTIVE_VERSION: ${CLINICAL_KEK_ACTIVE_VERSION:-1}
       CLINICAL_KEK_KEYS_JSON: ${CLINICAL_KEK_KEYS_JSON:?CLINICAL_KEK_KEYS_JSON must be set in .env}
+    volumes:
+      # The audit log's head, kept apart from the database.
+      - audit_head:/var/lib/clinic/audit
     ports:
       - "127.0.0.1:8080:8080"
 
@@ -62,3 +83,4 @@ services:
 
 volumes:
   postgres_data:
+  audit_head:
