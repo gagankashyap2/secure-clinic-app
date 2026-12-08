@@ -8,7 +8,6 @@ Clinical notes, prescriptions and attachments; user identities and roles; consen
 2. API to Keycloak
 3. API to PostgreSQL and MinIO
 4. Source repository and CI to the published image
-5. API and the local helper script to NVIDIA's trial API (only when switched on)
 
 ## Threats
 | STRIDE | Threat | Mitigation | Phase |
@@ -24,8 +23,6 @@ Clinical notes, prescriptions and attachments; user identities and roles; consen
 | Information disclosure | Database or backup stolen | Envelope encryption; key-encryption key stored apart from the data | 4 |
 | Information disclosure | Reading another user's record by changing an ID | Check ownership or consent on every request; negative tests per endpoint | 2-5 |
 | Information disclosure | Personal data in logs or error responses | No request bodies in logs, generic errors, log-content test | 4 |
-| Information disclosure | Note text sent to a third-party model that logs it and may train on it | Off by default; synthetic data only; doctor only; nothing stored; key, note and summary never logged; no upstream text in errors | 4 |
-| Tampering | Model invents facts or follows instructions hidden in a note | Note passed as data; facts-only prompt; unsupported words and numbers flagged; unfinished answers refused; a clinician reads the note | 4 |
 | Information disclosure | Secret committed to the public repo | `.env` ignored, placeholders only, GitHub secret scanning and push protection | 1 |
 | Denial of service | Request flood or huge upload | Request and file size limits, pagination, rate limiting at the edge | 3, 6 |
 | Denial of service | Patient books every slot | Limit active bookings per patient | 3 |
@@ -38,5 +35,4 @@ Clinical notes, prescriptions and attachments; user identities and roles; consen
 - Someone with full database control can rewrite the whole audit chain; only the externally recorded head reveals it.
 - A malicious Keycloak administrator can impersonate any user.
 - Keycloak's user-management right also allows password resets, so a stolen service account secret allows account takeover.
-- Rate limiting is documented but depends on an edge proxy that the local setup does not include. Only note summaries are limited in the app, in memory: the counts reset on restart and are not shared between instances.
-- The summary check compares words. It does not detect omissions (such as a dropped allergy), a dropped negation, swapped values, or injected instructions that omit facts or reuse the note's words.
+- Rate limiting is documented but depends on an edge proxy that the local setup does not include.

@@ -65,12 +65,12 @@ class SecurityConfig {
                         .hasRole(Role.PATIENT.name())
                         .requestMatchers(HttpMethod.POST, "/api/bookings", "/api/bookings/{id}/cancel")
                         .hasRole(Role.PATIENT.name())
+                        // Clinical records. Whose records a patient sees is checked by the service.
                         .requestMatchers(HttpMethod.POST, "/api/notes", "/api/prescriptions")
                         .hasRole(Role.DOCTOR.name())
                         .requestMatchers(HttpMethod.GET, "/api/notes", "/api/notes/{id}",
                                 "/api/prescriptions", "/api/prescriptions/{id}")
                         .hasRole(Role.PATIENT.name())
-                        .requestMatchers(HttpMethod.POST, "/api/notes/summary").hasRole(Role.DOCTOR.name())
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtConverter)))
                 .build();

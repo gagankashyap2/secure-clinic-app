@@ -1,48 +1,53 @@
-# Phase 4: note summarizer (NVIDIA)
+# Phase 4: Clinical records
 
-An addition to PLAN.md; its Phase 4 (encryption, US-06 to US-08) stays outstanding.
+Gate: old records decrypt after rotation; log test passes.
 
-## Constraints from NVIDIA trial terms (v. 19 Sep 2025)
-- Evaluation only, never production
-- NVIDIA logs prompts and outputs and may train on them
-- No personal or health data: synthetic only
-- Redistributing output is restricted: generated text is not committed
+## Reuse `feat/clinical-records`
+Port onto `main` after the revert, without summarizer changes.
+- Keep: schema, endpoints, field encryption, safe JSON parsing, redacted `toString`, key setup, tests.
+- Change as below. Restore `logging.level.org.apache.coyote.http11=INFO`.
 
-So the feature is off unless `LLM_ENABLED=true`, for local demos.
+## Encryption (ADR 0002)
+- One DEK per record; AES-256-GCM; fresh random 96-bit nonce per encryption. Records are immutable.
+- Field AAD: type, record id, patient id, field name.
+- DEK-wrap AAD: type, record id, patient id, key version.
+- Rotation changes only wrapped DEK, nonce and version. Sound: a changed version fails unwrap; fields stay bound.
+- `KeyProvider` wraps/unwraps; v1 takes versioned KEKs from environment only.
+- Startup fails if a used KEK is missing or fails its stored check value.
 
-## LlmClient
-- `LlmClient` interface; `NvidiaLlmClient` using `RestClient`, no new dependencies
-- `LLM_MODEL`, `NVIDIA_API_KEY`; fixed base URL; no model default in code
-- Model checked live: `nvidia/nemotron-3.5-lightning-30b-a3b`
-- Timeouts: connect 5 s, read 30 s
-- One retry, only on connection failure, 429, 502 or 503
-- Budget: 2,000 tokens per request (estimated input plus `max_tokens` 400)
-- Thinking disabled; reasoning field ignored
+## Access
+- Doctors create notes/prescriptions; patients list and read their own. Admin: 403.
+- Writes need a matching ACCEPTED booking, share-locked until commit.
+- Another patient's record: 404, like missing.
+- POST needs `Idempotency-Key`; replay returns original, changed body 422.
+- Errors are constant text. Logs carry no ids, bodies or keys.
 
-## Endpoint
-- `POST /api/notes/summary`, DOCTOR only; patient and admin 403
-- Note text in the request, 4,000 characters maximum, nothing stored
-- Per doctor: 5 a minute, 50 a day (in memory, single instance); 429
-- Disabled or unconfigured: 503; upstream failure: 502, no upstream text
-- System prompt includes: "Facts only. No diagnosis, interpretation, or advice." Note is passed as data
+## Rotation
+Admin endpoint re-wraps both tables in batches, skips and counts bad rows, returns counts only.
 
-## Grounding check
-Response: `summary`, `flagged`, `unsupported`. Numbers and significant words absent from the note are flagged. It cannot catch dropped negations or swapped values: a clinician must read the note.
+## Tests
+|Checkbox|Test|Removed control|
+|-|-|-|
+|06 accepted|wrong booking denied; concurrent cancel wins|status/owner check; lock|
+|06 encrypted|stored columns hold no plaintext|field encryption|
+|06 moved|each layer rejects wrong record/patient; swapped fields fail|each AAD part|
+|06 logs|real server, Coyote DEBUG, web TRACE, bare-word broken JSON|Coyote line; safe parsing|
+|06 logs|both types: every DTO `toString`|each redaction|
+|07 old|rotate both; new KEK alone reads; field bytes unchanged|either rotation; re-wrap only|
+|07 new|both types store active version|active-version selection|
+|08 own|others' records: 404, unlisted|patient filter|
 
-## Helper script
-`scripts/nemotron-helper.ps1`: test data and doc drafts from a typed topic. Reads no files, writes to an ignored folder, caps tokens, exits when `CI` or `GITHUB_ACTIONS` is set.
+Also: changed version fails even with identical keys; nonces unique; admin 403; clean error bodies; bad row skipped; bad KEK stops startup; replay stores one row.
 
-## Secrets and logs
-Never log key, prompts, note or summary, including at DEBUG. `.env.example`: `LLM_ENABLED=false`, `LLM_MODEL`, empty `NVIDIA_API_KEY`; only the opt-in `docker-compose.llm.yml` passes the key from your environment to the app.
+## README
+Add setup, rotation, restore. **Losing the KEK makes records permanently unreadable.** Back it up apart from the database; keep old KEKs while backups need them.
 
-## Tests (mocked, no network)
-Roles; size, budget and rate limits; retry and timeout; exact system prompt; invented content flagged; log capture; script refuses in CI; no workflow calls it.
-
-## Also
-Threat-model row, README warning.
+## Risks
+Doctor id and timestamps are unauthenticated. One bad row fails its list. Re-wrapping cannot fix a leaked DEK.
 
 ## Decisions to approve
-- DOCTOR only
-- Limits above
-- Off by default
-- One manual live call with a synthetic note
+1. Write window? Slot start until 24 hours after end.
+2. Require `Idempotency-Key`? Yes.
+3. Rotation trigger? Admin endpoint.
+4. Bad KEK stops startup? Yes.
+5. Encrypted fields? Note, medication, dose, instructions.

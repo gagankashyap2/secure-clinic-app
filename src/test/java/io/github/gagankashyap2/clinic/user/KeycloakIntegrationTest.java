@@ -351,7 +351,6 @@ class KeycloakIntegrationTest {
                 "[POST] /api/bookings/{id}/cancel",
                 "[POST] /api/bookings/{id}/accept",
                 "[POST] /api/bookings/{id}/refuse",
-                "[POST] /api/notes/summary",
                 "[POST] /api/notes",
                 "[GET] /api/notes",
                 "[GET] /api/notes/{id}",
