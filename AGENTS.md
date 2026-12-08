@@ -29,7 +29,10 @@ Authentication, authorization, encryption, consent and audit code must have:
 ## Build and test
 Run from the repository root (use `.\mvnw.cmd` on Windows).
 - `./mvnw verify`: compile, test and package; needs Docker running
-- `./mvnw spring-boot:run`: start the app; health is at `/actuator/health`. Set
-  `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD` to a
-  reachable PostgreSQL database whose user may create tables and the `btree_gist` extension. The
+- `./mvnw spring-boot:run`: start the app; health is at `/actuator/health`. First migrate a reachable
+  PostgreSQL database: `./mvnw spring-boot:run -Dspring-boot.run.arguments=migrate` with
+  `SPRING_DATASOURCE_URL`, `DB_OWNER_USERNAME`, `DB_OWNER_PASSWORD` (a user that may create roles,
+  tables and the `btree_gist` extension) and `DB_RUNTIME_PASSWORD` set. Then start the app with
+  `SPRING_DATASOURCE_USERNAME=clinic_runtime` and that password as `SPRING_DATASOURCE_PASSWORD`; it
+  refuses an owner or superuser connection. The audit head file defaults to `data/audit/head`. The
   compose database publishes no port to the host.

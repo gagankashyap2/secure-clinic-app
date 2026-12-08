@@ -1,6 +1,6 @@
 # ADR 0002: Envelope encryption for clinical data
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 A stolen database or backup must not reveal clinical content, and keys must be rotatable without re-encrypting all data.
