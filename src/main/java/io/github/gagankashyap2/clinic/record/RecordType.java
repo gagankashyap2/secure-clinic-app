@@ -5,7 +5,8 @@ enum RecordType {
     NOTE("notes"),
     PRESCRIPTION("prescriptions"),
     /** The reason of an emergency read, encrypted and rotated like a record. */
-    BREAK_GLASS("break_glass");
+    BREAK_GLASS("break_glass"),
+    ATTACHMENT("attachments");
 
     private final String table;
 

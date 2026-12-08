@@ -1,5 +1,7 @@
 package io.github.gagankashyap2.clinic.database;
 
+import io.github.gagankashyap2.clinic.storage.ObjectStore;
+import java.net.URI;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.core.env.Environment;
@@ -19,5 +21,11 @@ public class MigrateCommand implements ApplicationRunner {
                 environment.getRequiredProperty("DB_OWNER_USERNAME"),
                 environment.getRequiredProperty("DB_OWNER_PASSWORD"),
                 environment.getRequiredProperty("DB_RUNTIME_PASSWORD"));
+        // The compose stack names its object store here; a database-only run has none.
+        String objectStore = environment.getProperty("OBJECT_STORE_URL");
+        if (objectStore != null) {
+            ObjectStore.createBucket(URI.create(objectStore),
+                    environment.getRequiredProperty("OBJECT_STORE_SETUP_SECRET"));
+        }
     }
 }

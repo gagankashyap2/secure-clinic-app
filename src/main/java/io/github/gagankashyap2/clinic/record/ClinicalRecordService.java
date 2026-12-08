@@ -57,10 +57,13 @@ class ClinicalRecordService {
 
     private final ConsentService consents;
     private final AuditLog audit;
+    private final AttachmentRepository attachments;
 
     ClinicalRecordService(AcceptedAppointmentAccess appointments, NoteRepository notes,
             PrescriptionRepository prescriptions,
-            ClinicalRecordCrypto crypto, ConsentService consents, AuditLog audit) {
+            ClinicalRecordCrypto crypto, ConsentService consents, AuditLog audit,
+            AttachmentRepository attachments) {
+        this.attachments = attachments;
         this.consents = consents;
         this.audit = audit;
         this.appointments = appointments;
@@ -87,7 +90,8 @@ class ClinicalRecordService {
             audit.allowed(AuditAction.NOTE_WRITE, patientId, same.id(), "REPLAY", 1);
             return same;
         }
-        if (prescriptions.findByDoctorIdAndIdempotencyKey(doctorId, idempotencyKey).isPresent()) {
+        if (prescriptions.findByDoctorIdAndIdempotencyKey(doctorId, idempotencyKey).isPresent()
+                || attachments.findByDoctorIdAndIdempotencyKey(doctorId, idempotencyKey).isPresent()) {
             throw keyReused();
         }
         requireWritableAppointment(AuditAction.NOTE_WRITE, doctorId, patientId, appointmentId);
@@ -117,7 +121,8 @@ class ClinicalRecordService {
             audit.allowed(AuditAction.PRESCRIPTION_WRITE, patientId, same.id(), "REPLAY", 1);
             return same;
         }
-        if (notes.findByDoctorIdAndIdempotencyKey(doctorId, idempotencyKey).isPresent()) {
+        if (notes.findByDoctorIdAndIdempotencyKey(doctorId, idempotencyKey).isPresent()
+                || attachments.findByDoctorIdAndIdempotencyKey(doctorId, idempotencyKey).isPresent()) {
             throw keyReused();
         }
         requireWritableAppointment(AuditAction.PRESCRIPTION_WRITE, doctorId, patientId, appointmentId);
@@ -238,7 +243,7 @@ class ClinicalRecordService {
     }
 
     /** Compared with the decrypted record: a stored hash of short clinical text could be guessed. */
-    private static CreatedRecord replayed(EncryptedClinicalRecord earlier, UUID patientId, UUID appointmentId,
+    static CreatedRecord replayed(EncryptedClinicalRecord earlier, UUID patientId, UUID appointmentId,
             boolean sameText) {
         if (!sameText || !earlier.getPatientId().equals(patientId)
                 || !earlier.getAppointmentId().equals(appointmentId)) {
@@ -249,26 +254,30 @@ class ClinicalRecordService {
 
     private void requireWritableAppointment(AuditAction action, UUID doctorId, UUID patientId, UUID appointmentId) {
         if (!appointments.lockForWriting(appointmentId, patientId, doctorId)) {
-            throw new AuditedRefusal(HttpStatus.NOT_FOUND, "No accepted appointment", action, patientId,
-                    appointmentId, "NO_APPOINTMENT");
+            throw noAppointment(action, patientId, appointmentId);
         }
     }
 
+    static AuditedRefusal noAppointment(AuditAction action, UUID patientId, UUID appointmentId) {
+        return new AuditedRefusal(HttpStatus.NOT_FOUND, "No accepted appointment", action, patientId,
+                appointmentId, "NO_APPOINTMENT");
+    }
+
     /** The database keeps microseconds; a replay must answer with the same time. */
-    private static Instant now() {
+    static Instant now() {
         return Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 
-    private static ResponseStatusException keyReused() {
+    static ResponseStatusException keyReused() {
         return new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT,
                 "Idempotency key was used for another request");
     }
 
-    private static AuditedRefusal noRecord(AuditAction action, UUID patientId, UUID id) {
+    static AuditedRefusal noRecord(AuditAction action, UUID patientId, UUID id) {
         return new AuditedRefusal(HttpStatus.NOT_FOUND, "No such record", action, patientId, id, "NO_RECORD");
     }
 
-    private static void requireIdentifiers(UUID patientId, UUID appointmentId) {
+    static void requireIdentifiers(UUID patientId, UUID appointmentId) {
         if (patientId == null || appointmentId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid request");
         }

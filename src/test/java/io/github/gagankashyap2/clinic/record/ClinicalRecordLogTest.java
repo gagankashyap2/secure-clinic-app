@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.gagankashyap2.clinic.TestClinicalCrypto;
 import io.github.gagankashyap2.clinic.TestDatabase;
+import io.github.gagankashyap2.clinic.TestObjectStore;
 import io.github.gagankashyap2.clinic.TestTokens;
 import java.io.IOException;
 import java.net.URI;
@@ -35,7 +36,12 @@ import tools.jackson.databind.json.JsonMapper;
     "logging.level.web=TRACE",
     "logging.level.org.springframework.web=TRACE",
     "logging.level.org.springframework.security=DEBUG",
-    "logging.level.org.apache.coyote=TRACE"
+    "logging.level.org.apache.coyote=TRACE",
+    // Above the S3 SDK's and the JDK HTTP client's packages, which log requests with signatures and ids.
+    "logging.level.software=TRACE",
+    "logging.level.software.amazon=TRACE",
+    "logging.level.sun=TRACE",
+    "logging.level.sun.net=TRACE"
 })
 @ExtendWith(OutputCaptureExtension.class)
 class ClinicalRecordLogTest {
@@ -57,6 +63,7 @@ class ClinicalRecordLogTest {
         TestTokens.register(registry);
         TestDatabase.registerNew(registry);
         TestClinicalCrypto.registerVersionTwo(registry);
+        TestObjectStore.register(registry);
     }
 
     // US-06: no clinical data or personal data appears in logs.
@@ -108,6 +115,31 @@ class ClinicalRecordLogTest {
         assertStatus(send("GET", "/api/break-glass", patientToken, null, null), 200);
         assertStatus(send("GET", "/api/admin/audit/verify", adminToken, null, null), 200);
 
+        // Attachments: written, replayed, read every way, refused and damaged.
+        String upload = "/api/attachments?patientId=" + patient + "&appointmentId=" + appointment;
+        UUID fileKey = UUID.randomUUID();
+        UUID fileId = id(sendFile(upload, doctorToken, fileKey, "%PDF-log-file-marker"), 201);
+        assertStatus(sendFile(upload, doctorToken, fileKey, "%PDF-log-file-marker"), 201);
+        assertStatus(sendFile(upload, doctorToken, fileKey, "%PDF-log-other-file-marker"), 422);
+        assertStatus(sendFile(upload, doctorToken, UUID.randomUUID(), "log-not-a-pdf-marker"), 415);
+        assertStatus(sendFile(upload, patientToken, UUID.randomUUID(), "%PDF-log-refused-file-marker"), 403);
+        assertStatus(sendFile("/api/attachments?patientId=logQueryMarker&appointmentId=" + appointment, doctorToken,
+                UUID.randomUUID(), "%PDF-log-file-marker"), 400);
+        assertStatus(send("GET", "/api/attachments", patientToken, null, null), 200);
+        assertStatus(send("GET", "/api/attachments/" + fileId, patientToken, null, null), 200);
+        assertStatus(send("GET", "/api/attachments/" + fileId, bearer(UUID.randomUUID(), "PATIENT"), null, null), 404);
+        assertStatus(send("GET", ofPatient + "/attachments/" + fileId, doctorToken, null, null), 403);
+        assertStatus(send("PUT", "/api/consents/" + doctor, patientToken, null, null), 204);
+        assertStatus(send("GET", ofPatient + "/attachments", doctorToken, null, null), 200);
+        assertStatus(send("GET", ofPatient + "/attachments/" + fileId, doctorToken, null, null), 200);
+        assertStatus(send("DELETE", "/api/consents/" + doctor, patientToken, null, null), 204);
+        assertStatus(send("POST", breakGlass + "/attachments/" + fileId, adminToken, null,
+                "{\"reason\":\"log-file-reason-marker text\"}"), 200);
+        // A row whose object does not exist: the store's error names the object.
+        UUID gone = UUID.randomUUID();
+        TestDatabase.owner(url).sql("update attachments set id = :gone").param("gone", gone).update();
+        assertStatus(send("GET", "/api/attachments/" + gone, patientToken, null, null), 500);
+
         // Bare words: a JSON parser quotes the token it cannot read.
         for (String path : new String[] {"/api/notes", "/api/prescriptions"}) {
             for (String broken : new String[] {"{\"content\": logBareWordMarker}",
@@ -131,6 +163,10 @@ class ClinicalRecordLogTest {
                         "log-instructions-marker", "log-changed-marker", "logBareWordMarker", "logUuidMarker",
                         "logDocumentMarker", "log-reason-marker", "logShort", "logReasonWordMarker",
                         "log-refused-marker")
+                .doesNotContain("log-file-marker", "log-other-file-marker", "log-not-a-pdf-marker",
+                        "log-refused-file-marker", "log-file-reason-marker", "logQueryMarker")
+                .doesNotContain(fileId.toString(), gone.toString(), TestObjectStore.appSecret(),
+                        TestObjectStore.setupSecret())
                 .doesNotContain(patient.toString(), doctor.toString(), appointment.toString(), noteId.toString(),
                         prescriptionId.toString(), otherDoctor.toString(), admin.toString())
                 .doesNotContain(doctorToken.substring(7), patientToken.substring(7), adminToken.substring(7),
@@ -151,6 +187,16 @@ class ClinicalRecordLogTest {
             request.header("Idempotency-Key", idempotencyKey.toString());
         }
         return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> sendFile(String path, String token, UUID idempotencyKey, String file)
+            throws IOException, InterruptedException {
+        return HTTP.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Authorization", token)
+                .header("Content-Type", "application/octet-stream")
+                .header("Idempotency-Key", idempotencyKey.toString())
+                .POST(HttpRequest.BodyPublishers.ofString(file))
+                .build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private static UUID id(HttpResponse<String> response, int status) {

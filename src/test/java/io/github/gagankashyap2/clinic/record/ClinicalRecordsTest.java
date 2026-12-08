@@ -77,7 +77,7 @@ class ClinicalRecordsTest {
 
     @BeforeEach
     void clearTables() {
-        owner().sql("truncate notes, prescriptions, booking, slot").update();
+        owner().sql("truncate notes, prescriptions, attachments, booking, slot").update();
     }
 
     // US-06: writing requires an accepted appointment with that patient.

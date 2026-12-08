@@ -57,7 +57,7 @@ class DeniedRequestsTest {
     @BeforeEach
     void forgetEarlierDenials() {
         denials.flushAtShutdown();
-        owner().sql("truncate audit_log, notes, prescriptions, booking, slot").update();
+        owner().sql("truncate audit_log, notes, prescriptions, attachments, booking, slot").update();
         TestDatabase.headFile(url).toFile().delete();
     }
 

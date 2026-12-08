@@ -42,6 +42,10 @@ class DatabaseRoleTest {
         "update prescriptions set patient_id = gen_random_uuid()",
         "update break_glass set reason_ciphertext = ''",
         "delete from break_glass",
+        "delete from attachments",
+        "update attachments set content_nonce = ''",
+        "update attachments set patient_id = gen_random_uuid()",
+        "update attachments set content_type = 'text/html'",
         "update consent set doctor_id = gen_random_uuid()",
         "update clinical_key_check set ciphertext = ''",
         "select * from flyway_schema_history"})
@@ -98,6 +102,8 @@ class DatabaseRoleTest {
         "grant delete on audit_log to public",
         "alter table audit_log owner to clinic_runtime",
         "grant delete on notes to clinic_runtime",
+        "grant delete on attachments to clinic_runtime",
+        "grant update (content_nonce) on attachments to clinic_runtime",
         "grant update (content_ciphertext) on notes to clinic_runtime",
         "grant create on schema public to clinic_runtime",
         "grant create on database {database} to clinic_runtime",
@@ -194,6 +200,7 @@ class DatabaseRoleTest {
     private static ConfigurableApplicationContext start(String database, String username, String password) {
         return new SpringApplicationBuilder(SecureClinicApplication.class).run(
                 "--server.port=0",
+                "--management.server.port=0",
                 "--spring.datasource.url=" + database,
                 "--spring.datasource.username=" + username,
                 "--spring.datasource.password=" + password,

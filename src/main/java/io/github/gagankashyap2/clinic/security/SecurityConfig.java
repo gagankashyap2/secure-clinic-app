@@ -6,6 +6,9 @@ import io.github.gagankashyap2.clinic.user.Role;
 import jakarta.servlet.DispatcherType;
 import java.time.Instant;
 import java.util.Objects;
+import org.springframework.boot.health.actuate.endpoint.HealthEndpoint;
+import org.springframework.boot.micrometer.metrics.autoconfigure.export.prometheus.PrometheusScrapeEndpoint;
+import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -51,7 +54,11 @@ class SecurityConfig {
                 .authorizeHttpRequests(requests -> requests
                         // Lets the original status (such as 400) through instead of turning it into 401.
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                        .requestMatchers("/actuator/health").permitAll()
+                        // The public health answer, status only.
+                        .requestMatchers("/healthz").permitAll()
+                        // These match on the management port only, which is never published.
+                        .requestMatchers(EndpointRequest.to(HealthEndpoint.class, PrometheusScrapeEndpoint.class))
+                        .permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/me").hasAnyRole(anyRole)
                         .requestMatchers(HttpMethod.POST, "/api/admin/users").hasRole(Role.ADMIN.name())
                         .requestMatchers(HttpMethod.PUT, "/api/admin/users/{id}/enabled",
@@ -79,6 +86,16 @@ class SecurityConfig {
                                 "/api/doctor/patients/{patientId}/prescriptions",
                                 "/api/doctor/patients/{patientId}/prescriptions/{id}")
                         .hasRole(Role.DOCTOR.name())
+                        // Attached files follow the rules of the other clinical records.
+                        .requestMatchers(HttpMethod.POST, "/api/attachments").hasRole(Role.DOCTOR.name())
+                        .requestMatchers(HttpMethod.GET, "/api/attachments", "/api/attachments/{id}")
+                        .hasRole(Role.PATIENT.name())
+                        .requestMatchers(HttpMethod.GET, "/api/doctor/patients/{patientId}/attachments",
+                                "/api/doctor/patients/{patientId}/attachments/{id}")
+                        .hasRole(Role.DOCTOR.name())
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/admin/patients/{patientId}/break-glass/attachments/{id}")
+                        .hasRole(Role.ADMIN.name())
                         // Consent and emergency reads. A doctor's reads also need the patient's grant.
                         .requestMatchers(HttpMethod.PUT, "/api/consents/{doctorId}").hasRole(Role.PATIENT.name())
                         .requestMatchers(HttpMethod.DELETE, "/api/consents/{doctorId}").hasRole(Role.PATIENT.name())

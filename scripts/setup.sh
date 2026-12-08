@@ -61,3 +61,4 @@ export MSYS_NO_PATHCONV=1 # keep Git Bash from rewriting container paths
 docker compose cp scripts/demo-users.sh keycloak:/tmp/demo-users.sh
 docker compose exec -T keycloak bash /tmp/demo-users.sh
 echo "Ready. Demo users: demo-patient, demo-doctor, demo-admin. Their passwords are in .env."
+echo "Dashboard: Grafana on this machine (GRAFANA_PORT, default 3000), user admin, GRAFANA_ADMIN_PASSWORD in .env."

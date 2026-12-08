@@ -24,6 +24,7 @@ final class RuntimeGrants {
             new Table("notes", Set.of("SELECT", "INSERT"), WRAPPED_KEY),
             new Table("prescriptions", Set.of("SELECT", "INSERT"), WRAPPED_KEY),
             new Table("break_glass", Set.of("SELECT", "INSERT"), WRAPPED_KEY),
+            new Table("attachments", Set.of("SELECT", "INSERT"), WRAPPED_KEY),
             new Table("clinical_key_check", Set.of("SELECT", "INSERT"), List.of()),
             // The column is there for the share lock a doctor's read takes.
             new Table("consent", Set.of("SELECT", "INSERT", "DELETE"), List.of("granted_at")),

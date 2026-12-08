@@ -17,5 +17,5 @@ ENV CLINIC_AUDIT_HEAD_FILE=/var/lib/clinic/audit/head
 
 USER app:app
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=3s --start-period=30s --retries=3 CMD bash -ec 'exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3; IFS= read -r status <&3; [[ "$status" == *" 200 "* ]]'
+HEALTHCHECK --interval=30s --timeout=3s --start-period=30s --retries=3 CMD bash -ec 'exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /healthz HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3; IFS= read -r status <&3; [[ "$status" == *" 200 "* ]]'
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

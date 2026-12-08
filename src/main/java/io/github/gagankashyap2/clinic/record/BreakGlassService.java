@@ -26,7 +26,8 @@ class BreakGlassService {
     private static final String REASON = "reason";
 
     record EmergencyRead(UUID id, List<ClinicalRecordService.NoteView> notes,
-            List<ClinicalRecordService.PrescriptionView> prescriptions) {
+            List<ClinicalRecordService.PrescriptionView> prescriptions,
+            List<AttachmentService.AttachmentView> attachments) {
 
         @Override
         public String toString() {
@@ -47,18 +48,55 @@ class BreakGlassService {
     private final ClinicalRecordCrypto crypto;
     private final JdbcClient sql;
     private final AuditLog audit;
+    private final AttachmentService files;
+    private final AttachmentRepository attachments;
 
-    BreakGlassService(ClinicalRecordService records, ClinicalRecordCrypto crypto, JdbcClient sql, AuditLog audit) {
+    BreakGlassService(ClinicalRecordService records, ClinicalRecordCrypto crypto, JdbcClient sql, AuditLog audit,
+            AttachmentService files, AttachmentRepository attachments) {
+        this.files = files;
+        this.attachments = attachments;
         this.records = records;
         this.crypto = crypto;
         this.sql = sql;
         this.audit = audit;
     }
 
-    /** One entry covers the pages of notes and prescriptions returned; every further page is a new read. */
+    /** An access that has been stored and still needs its entry. */
+    private record Stored(UUID id, Instant at, String reasonDigest) {
+    }
+
+    /** One entry covers the pages of records and file listings returned; every further page is a new read. */
     @Transactional
     EmergencyRead read(UUID adminId, UUID patientId, String reason, Pageable page) {
         requireReason(reason);
+        Stored access = store(adminId, patientId, reason);
+        EmergencyRead result = new EmergencyRead(access.id(), records.noteViews(patientId, page),
+                records.prescriptionViews(patientId, page), files.views(patientId, page));
+        record(access, patientId);
+        return result;
+    }
+
+    /**
+     * One file, as its own access with its own reason. Beside the entry of the access, a second one in the
+     * same transaction names the file.
+     */
+    @Transactional
+    AttachmentService.FileContent readFile(UUID adminId, UUID patientId, UUID attachmentId, String reason) {
+        requireReason(reason);
+        Attachment attachment = attachments.findByIdAndPatientId(attachmentId, patientId)
+                .orElseThrow(() -> ClinicalRecordService.noRecord(AuditAction.BREAK_GLASS, patientId, attachmentId));
+        Stored access = store(adminId, patientId, reason);
+        AttachmentService.FileContent file = files.open(attachment);
+        record(access, patientId);
+        audit.allowed(AuditAction.ATTACHMENT_READ, patientId, attachmentId, "BREAK_GLASS", 1);
+        return file;
+    }
+
+    private void record(Stored access, UUID patientId) {
+        audit.allowedAt(access.at(), AuditAction.BREAK_GLASS, patientId, access.id(), access.reasonDigest());
+    }
+
+    private Stored store(UUID adminId, UUID patientId, String reason) {
         UUID id = UUID.randomUUID();
         Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS);
         var envelope = crypto.encrypt(RecordType.BREAK_GLASS, id, patientId, Map.of(REASON, reason));
@@ -76,11 +114,7 @@ class BreakGlassService {
                 .param("nonce", encrypted.nonce())
                 .param("ciphertext", encrypted.ciphertext())
                 .update();
-        EmergencyRead result = new EmergencyRead(id, records.noteViews(patientId, page),
-                records.prescriptionViews(patientId, page));
-        audit.allowedAt(at, AuditAction.BREAK_GLASS, patientId, id,
-                Digests.of(encrypted.nonce(), encrypted.ciphertext()));
-        return result;
+        return new Stored(id, at, Digests.of(encrypted.nonce(), encrypted.ciphertext()));
     }
 
     @Transactional(readOnly = true)

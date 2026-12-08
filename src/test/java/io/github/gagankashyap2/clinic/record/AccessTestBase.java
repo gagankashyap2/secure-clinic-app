@@ -51,7 +51,7 @@ abstract class AccessTestBase {
 
     @BeforeEach
     void emptyEverything() throws IOException {
-        owner().sql("truncate notes, prescriptions, booking, slot, consent, break_glass, audit_log").update();
+        owner().sql("truncate notes, prescriptions, attachments, booking, slot, consent, break_glass, audit_log").update();
         Files.deleteIfExists(headFile());
         appointment = ClinicalFixtures.appointment(sql, doctor, patient, "ACCEPTED");
     }

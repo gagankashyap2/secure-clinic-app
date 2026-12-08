@@ -193,6 +193,15 @@ class SecurityRulesTest {
                         new Object[] {HttpMethod.GET, "/api/consents", "", 200, 403, 403},
                         new Object[] {HttpMethod.GET, "/api/break-glass", "", 200, 403, 403},
                         new Object[] {HttpMethod.POST, breakGlass, reason, 403, 403, 200},
+                        // The upload takes raw bytes, so a doctor's JSON is a wrong content type.
+                        new Object[] {HttpMethod.POST, "/api/attachments", "", 403, 415, 403},
+                        new Object[] {HttpMethod.GET, "/api/attachments", "", 200, 403, 403},
+                        new Object[] {HttpMethod.GET, "/api/attachments/" + UUID.randomUUID(), "", 404, 403, 403},
+                        new Object[] {HttpMethod.GET, ofPatient + "/attachments", "", 403, 403, 403},
+                        new Object[] {HttpMethod.GET, ofPatient + "/attachments/" + UUID.randomUUID(), "",
+                            403, 403, 403},
+                        new Object[] {HttpMethod.POST, breakGlass + "/attachments/" + UUID.randomUUID(), reason,
+                            403, 403, 404},
                         new Object[] {HttpMethod.GET, "/api/admin/audit/verify", "", 403, 403, 200})
                 .flatMap(row -> Stream.of(
                         Arguments.of(row[0], row[1], row[2], null, 401),

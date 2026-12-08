@@ -3,6 +3,7 @@ package io.github.gagankashyap2.clinic;
 import io.github.gagankashyap2.clinic.audit.AuditedRefusal;
 import io.github.gagankashyap2.clinic.audit.DenialRecorder;
 import io.github.gagankashyap2.clinic.record.ClinicalRecordCryptoException;
+import io.github.gagankashyap2.clinic.storage.ObjectStoreException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -26,6 +27,11 @@ class ResponseStatusHandler {
             denials.record(denial.action(), denial.patientId(), denial.targetId(), denial.code());
         }
         return ProblemDetail.forStatusAndDetail(refusal.getStatusCode(), refusal.getReason());
+    }
+
+    @ExceptionHandler(ObjectStoreException.class)
+    ProblemDetail objectStoreUnavailable() {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "Service temporarily unavailable");
     }
 
     @ExceptionHandler(ClinicalRecordCryptoException.class)
