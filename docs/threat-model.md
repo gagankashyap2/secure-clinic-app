@@ -15,14 +15,17 @@ Clinical notes, prescriptions and attachments; user identities and roles; consen
 | Spoofing | Forged or replayed token | Verify signature, issuer, audience and expiry; short-lived tokens; TLS in any non-local deployment | 2 |
 | Spoofing | Password guessing | Keycloak brute-force protection | 2 |
 | Tampering | Audit entries edited or deleted | Hash chain with verify endpoint; app database user cannot update or delete audit rows; chain head recorded outside the database | 5 |
-| Tampering | Ciphertext copied onto another patient's record | AES-GCM additional data binds ciphertext to patient and record | 4 |
+| Tampering | Ciphertext copied onto another patient's record | AES-GCM additional data binds each field to record type, record, patient and field, and each wrapped data key to record type, record, patient and key version | 4 |
+| Tampering | Wrong or replaced key-encryption key configured | Startup fails if a version in use is missing or a key does not match its stored check value | 4 |
+| Tampering | Record written without a current appointment | Accepted booking of this doctor and patient, from slot start to 24 hours after its end, share-locked until the write commits | 4 |
+| Tampering | Retried or replayed write creates a duplicate record | `Idempotency-Key` unique per doctor; a different body is refused | 4 |
 | Tampering | Malicious dependency or CI action | Dependabot, Trivy, CodeQL, actions pinned by commit SHA, least-privilege workflow tokens | 1 |
 | Elevation of privilege | Admin takes over a patient or doctor account to read records | API offers no password, email, MFA or impersonation actions; app admins have no Keycloak console access | 2 |
 | Elevation of privilege | Keycloak service account credential stolen | Minimum rights, secret outside the repo, never logged | 2 |
 | Repudiation | User denies reading or changing a record | Audit actor, action, target, time and outcome | 5 |
-| Information disclosure | Database or backup stolen | Envelope encryption; key-encryption key stored apart from the data | 4 |
+| Information disclosure | Database or backup stolen | Envelope encryption of note content, medication, dose and instructions; key-encryption key stored apart from the data; no stored hash of clinical text | 4 |
 | Information disclosure | Reading another user's record by changing an ID | Check ownership or consent on every request; negative tests per endpoint | 2-5 |
-| Information disclosure | Personal data in logs or error responses | No request bodies in logs, generic errors, log-content test | 4 |
+| Information disclosure | Personal data in logs or error responses | Request bodies parsed without quoting them, redacted `toString`, raw-request and path logging pinned to INFO, constant error text, log-content test | 4 |
 | Information disclosure | Secret committed to the public repo | `.env` ignored, placeholders only, GitHub secret scanning and push protection | 1 |
 | Denial of service | Request flood or huge upload | Request and file size limits, pagination, rate limiting at the edge | 3, 6 |
 | Denial of service | Patient books every slot | Limit active bookings per patient | 3 |
@@ -32,6 +35,11 @@ Clinical notes, prescriptions and attachments; user identities and roles; consen
 
 ## Accepted risks (portfolio scope)
 - Whoever controls the host controls the environment-supplied key. A real deployment needs a KMS or Vault.
+- Losing the key-encryption key loses every clinical record.
+- Ids, the writing doctor and timestamps on a record are neither encrypted nor authenticated, so someone with database write access can change them, or delete records, unnoticed.
+- Re-wrapping data keys does not help if a data key itself has leaked.
+- One record that fails to decrypt fails the whole list that contains it.
+- The log test covers specific verbose settings. Raising other loggers, or overriding the pinned ones, can put request data in the log.
 - Someone with full database control can rewrite the whole audit chain; only the externally recorded head reveals it.
 - A malicious Keycloak administrator can impersonate any user.
 - Keycloak's user-management right also allows password resets, so a stolen service account secret allows account takeover.

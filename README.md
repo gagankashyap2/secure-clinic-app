@@ -2,10 +2,11 @@
 
 [![CI](https://github.com/gagankashyap2/secure-clinic-app/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gagankashyap2/secure-clinic-app/actions/workflows/ci.yml)
 
-A clinic API for patient, doctor and admin roles, being built. Identity and roles (Phase 2) and
-appointments (Phase 3) are built: Keycloak sign-in, deny-by-default role rules, admin user
-management, appointment slots and bookings. Clinical records, consent and the audit log are not
-built yet, so nothing is audited. See the [plan](docs/PLAN.md).
+A clinic API for patient, doctor and admin roles, being built. Identity and roles (Phase 2),
+appointments (Phase 3) and clinical records (Phase 4) are built: Keycloak sign-in, deny-by-default
+role rules, admin user management, appointment slots and bookings, and encrypted notes and
+prescriptions. Consent and the audit log are not built yet, so nothing is audited. See the
+[plan](docs/PLAN.md).
 
 ## Quick start
 
@@ -32,9 +33,13 @@ Check the app at <http://localhost:8080/actuator/health>, the only endpoint open
 Keycloak is at <http://localhost:8081>. Both listen on this machine only, over plain HTTP, with
 Keycloak in development mode. This setup is not for deployment.
 
-The app stores slots and bookings in PostgreSQL and creates the tables with Flyway at start. The
-database keeps its data in a Docker volume, which remembers the password it was first created with:
-if `.env` is recreated later, the app can no longer sign in to the old database.
+The app stores slots, bookings and clinical records in PostgreSQL and creates the tables with Flyway
+at start. The database keeps its data in a Docker volume, which remembers the password it was first
+created with: if `.env` is recreated later, the app can no longer sign in to the old database.
+
+Recreating `.env` also generates a new clinical key (see [Encryption keys](#encryption-keys)). Records
+written under the old key cannot be read with it, and the app refuses to start on them. Keep a copy
+of the old `CLINICAL_KEK_KEYS_JSON` before deleting `.env`.
 
 ## Try the API
 
@@ -95,6 +100,80 @@ their current access token expires.
 
 Not built: notifications, slot editing, recurring slots and rate limiting. Disabling a doctor does
 not remove their open slots, which stay bookable.
+
+### Clinical records
+
+| Request | Role | Input |
+|---|---|---|
+| `POST /api/notes` | doctor | `patientId`, `appointmentId`, `content`; header `Idempotency-Key` |
+| `POST /api/prescriptions` | doctor | `patientId`, `appointmentId`, `medication`, `dose`, `instructions`; header `Idempotency-Key` |
+| `GET /api/notes`, `GET /api/notes/{id}` | patient | |
+| `GET /api/prescriptions`, `GET /api/prescriptions/{id}` | patient | |
+| `POST /api/admin/clinical-records/rotate` | admin | |
+
+- `appointmentId` is the id of a booking. It must be accepted, between this doctor and this patient,
+  and its slot must have started and ended no more than 24 hours ago. Anything else answers 404.
+- Text limits: `content` 4000 characters, `medication` and `dose` 200, `instructions` 2000.
+- `Idempotency-Key` is a UUID, unique per doctor. Repeating a successful request with the same key
+  returns the same `id`, even after the 24 hours. The same key with anything different answers 422.
+- Records cannot be edited or deleted.
+- Patients see only their own records, newest first, with `page` and `size` as above. Another
+  patient's record answers 404, like a missing one. Admins get 403.
+- A stored record that fails its integrity check answers 500, and so does a list that contains it.
+
+## Encryption keys
+
+Note content, medication, dose and instructions are encrypted with AES-256-GCM, each record under its
+own data key. That data key is stored encrypted (wrapped) by a key-encryption key (KEK) that stays
+outside the database. Ids and timestamps are not encrypted. See
+[ADR 0002](docs/adr/0002-envelope-encryption.md).
+
+**Losing the KEK makes records permanently unreadable. There is no recovery.** Back it up apart from
+the database, and keep old KEKs for as long as any backup that needs them.
+
+### Setup
+
+| Variable | Value |
+|---|---|
+| `CLINICAL_KEK_KEYS_JSON` | JSON map of version to Base64 32-byte key: `{"1":"<key>"}` |
+| `CLINICAL_KEK_ACTIVE_VERSION` | the version that wraps the keys of new records (default 1) |
+
+The setup script generates version 1 into `.env`. The app does not start if the active version is
+missing, if a version used by stored records is missing, or if a key differs from the one first used
+under its version number (a check value per version is stored in the database). Never reuse a version
+number for another key.
+
+### Rotation
+
+1. Back up the database and the current keys.
+2. Generate a key, for example with `openssl rand -base64 32`.
+3. Add it to `CLINICAL_KEK_KEYS_JSON` as the next version, leaving the active version unchanged:
+   `{"1":"<old key>","2":"<new key>"}`. Restart **every** instance (locally,
+   `docker compose up -d app`). Distribute the new key everywhere before activating it: an instance
+   without it cannot read records written with it.
+4. Set `CLINICAL_KEK_ACTIVE_VERSION=2` and restart every instance.
+5. Once no instance runs with the old active version, send `POST /api/admin/clinical-records/rotate`
+   with an admin token. It re-wraps the data keys of all older records, leaving the encrypted fields
+   as they are, and answers counts only: `{"rotated":12,"failed":0}`. It is safe to repeat.
+6. `failed` counts rows that could not be unwrapped and were left as they were. Keep the old key
+   until you have investigated them.
+7. When no record uses the old version and no backup you might restore needs it, remove it from
+   `CLINICAL_KEK_KEYS_JSON`. Check with:
+
+   ```sql
+   select key_version from notes union select key_version from prescriptions;
+   ```
+
+Rotation protects against a leaked KEK only for the future. It does not help if a data key has
+leaked, or if someone already holds both an old KEK and an old copy of the database.
+
+### Restore
+
+1. Restore the whole database, including `clinical_key_check`.
+2. Configure every key version that the records in that backup use, with the same version numbers.
+3. Start the app. If it stops with a clinical KEK error, the keys do not match the backup: supply the
+   right ones. Do not edit or delete the check values.
+4. If the backup predates a rotation, rotate again.
 
 ## Run tests
 
