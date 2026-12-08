@@ -80,18 +80,6 @@
     <build>
         <plugins>
             <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-                <configuration>
-                    <!-- Tests never see a real key or settings from the shell. -->
-                    <environmentVariables>
-                        <NVIDIA_API_KEY>fake-key-for-tests</NVIDIA_API_KEY>
-                        <LLM_ENABLED>false</LLM_ENABLED>
-                        <LLM_MODEL>fake-model-for-tests</LLM_MODEL>
-                    </environmentVariables>
-                </configuration>
-            </plugin>
-            <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>

@@ -16,9 +16,6 @@ services:
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/clinic/protocol/openid-connect/certs
       KEYCLOAK_URL: http://keycloak:8080
       KEYCLOAK_SERVICE_CLIENT_SECRET: ${CLINIC_SERVICE_CLIENT_SECRET:?CLINIC_SERVICE_CLIENT_SECRET must be set in .env}
-      # Note summaries, off by default. The key is passed only by docker-compose.llm.yml.
-      LLM_ENABLED: ${LLM_ENABLED:-false}
-      LLM_MODEL: ${LLM_MODEL:-}
     ports:
       - "127.0.0.1:8080:8080"
 
