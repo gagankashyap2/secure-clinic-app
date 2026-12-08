@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.zaxxer.hikari.HikariDataSource;
 import io.github.gagankashyap2.clinic.TestDatabase;
+import io.github.gagankashyap2.clinic.TestClinicalCrypto;
 import io.github.gagankashyap2.clinic.TestTokens;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
@@ -83,11 +84,12 @@ class AppointmentTest {
     static void properties(DynamicPropertyRegistry registry) {
         TestTokens.register(registry);
         TestDatabase.register(registry);
+        TestClinicalCrypto.register(registry);
     }
 
     @BeforeEach
     void emptyTheTables() {
-        sql.sql("truncate booking, slot").update();
+        sql.sql("truncate notes, prescriptions, booking, slot").update();
     }
 
     // US-03: a doctor can change only their own slots.

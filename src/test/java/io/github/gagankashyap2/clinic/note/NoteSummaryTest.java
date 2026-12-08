@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.github.gagankashyap2.clinic.TestDatabase;
+import io.github.gagankashyap2.clinic.TestClinicalCrypto;
 import io.github.gagankashyap2.clinic.TestTokens;
 import java.util.List;
 import java.util.UUID;
@@ -53,6 +54,7 @@ class NoteSummaryTest {
     static void properties(DynamicPropertyRegistry registry) {
         TestTokens.register(registry);
         TestDatabase.register(registry);
+        TestClinicalCrypto.register(registry);
     }
 
     @Test

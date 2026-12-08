@@ -8,6 +8,10 @@ random_secret() {
   head -c 24 /dev/urandom | base64 | tr '+/' '-_'
 }
 
+random_clinical_keyring() {
+  printf '{"1":"%s"}' "$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
+}
+
 complete_env() {
   local line cr key
   while IFS= read -r line || [ -n "$line" ]; do
@@ -16,7 +20,9 @@ complete_env() {
       cr=$'\r'
       line=${line%$'\r'}
     fi
-    if [[ $line =~ ^([A-Za-z_][A-Za-z0-9_]*)=change-me[[:space:]]*$ ]]; then
+    if [[ $line =~ ^CLINICAL_KEK_KEYS_JSON=change-me[[:space:]]*$ ]]; then
+      line="CLINICAL_KEK_KEYS_JSON=$(random_clinical_keyring)"
+    elif [[ $line =~ ^([A-Za-z_][A-Za-z0-9_]*)=change-me[[:space:]]*$ ]]; then
       line="${BASH_REMATCH[1]}=$(random_secret)"
     fi
     printf '%s%s\n' "$line" "$cr"
@@ -28,7 +34,9 @@ complete_env() {
     if grep -q "^$key=" .env; then
       continue
     fi
-    if [[ $line == "$key=change-me" ]]; then
+    if [[ $key == CLINICAL_KEK_KEYS_JSON && $line == "$key=change-me" ]]; then
+      line="$key=$(random_clinical_keyring)"
+    elif [[ $line == "$key=change-me" ]]; then
       line="$key=$(random_secret)"
     fi
     printf '%s\n' "$line"

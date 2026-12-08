@@ -53,6 +53,8 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/admin/users").hasRole(Role.ADMIN.name())
                         .requestMatchers(HttpMethod.PUT, "/api/admin/users/{id}/enabled",
                                 "/api/admin/users/{id}/role").hasRole(Role.ADMIN.name())
+                        .requestMatchers(HttpMethod.POST, "/api/admin/clinical-records/rotate")
+                        .hasRole(Role.ADMIN.name())
                         // Appointments. Which slot or booking a caller may touch is checked by the services.
                         .requestMatchers(HttpMethod.POST, "/api/slots", "/api/bookings/{id}/accept",
                                 "/api/bookings/{id}/refuse").hasRole(Role.DOCTOR.name())
@@ -62,6 +64,11 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/slots", "/api/bookings", "/api/bookings/{id}")
                         .hasRole(Role.PATIENT.name())
                         .requestMatchers(HttpMethod.POST, "/api/bookings", "/api/bookings/{id}/cancel")
+                        .hasRole(Role.PATIENT.name())
+                        .requestMatchers(HttpMethod.POST, "/api/notes", "/api/prescriptions")
+                        .hasRole(Role.DOCTOR.name())
+                        .requestMatchers(HttpMethod.GET, "/api/notes", "/api/notes/{id}",
+                                "/api/prescriptions", "/api/prescriptions/{id}")
                         .hasRole(Role.PATIENT.name())
                         .requestMatchers(HttpMethod.POST, "/api/notes/summary").hasRole(Role.DOCTOR.name())
                         .anyRequest().denyAll())

@@ -25,6 +25,9 @@ interface BookingRepository extends JpaRepository<Booking, UUID> {
     @EntityGraph(attributePaths = "slot")
     Optional<Booking> findByIdAndSlotDoctorId(UUID id, UUID doctorId);
 
+    boolean existsByIdAndPatientIdAndSlotDoctorIdAndStatus(
+            UUID id, UUID patientId, UUID slotDoctorId, Booking.Status status);
+
     @EntityGraph(attributePaths = "slot")
     List<Booking> findByPatientIdOrderBySlotStartsAtDescIdAsc(UUID patientId, Pageable page);
 

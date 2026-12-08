@@ -11,6 +11,14 @@ function New-Secret {
     [Convert]::ToBase64String($bytes).Replace('+', '-').Replace('/', '_')
 }
 
+function New-ClinicalKeyring {
+    $bytes = New-Object byte[] 32
+    $random = [Security.Cryptography.RandomNumberGenerator]::Create()
+    $random.GetBytes($bytes)
+    $random.Dispose()
+    '{"1":"' + [Convert]::ToBase64String($bytes) + '"}'
+}
+
 function Invoke-Compose {
     docker compose @args
     if ($LASTEXITCODE -ne 0) { throw "docker compose $($args[0]) failed" }
@@ -26,7 +34,10 @@ $missing = [IO.File]::ReadAllLines($exampleFile) | Where-Object {
 }
 $changed = $false
 $lines = @($current) + @($missing) | Where-Object { $null -ne $_ } | ForEach-Object {
-    if ($_ -match '^(\w+)=change-me\s*$') {
+    if ($_ -match '^CLINICAL_KEK_KEYS_JSON=change-me\s*$') {
+        $changed = $true
+        "CLINICAL_KEK_KEYS_JSON=$(New-ClinicalKeyring)"
+    } elseif ($_ -match '^(\w+)=change-me\s*$') {
         $changed = $true
         "$($Matches[1])=$(New-Secret)"
     } else { $_ }

@@ -47,6 +47,10 @@ class SetupScriptTest {
                 .map(line -> line.substring(line.indexOf('=') + 1))
                 .distinct())
                 .hasSize(6);
+        assertThat(lines).filteredOn(line -> line.startsWith("CLINICAL_KEK_KEYS_JSON="))
+                .singleElement()
+                .asString()
+                .matches("CLINICAL_KEK_KEYS_JSON=\\{\"1\":\"[A-Za-z0-9+/]{43}=\"\\}");
     }
 
     @Test
