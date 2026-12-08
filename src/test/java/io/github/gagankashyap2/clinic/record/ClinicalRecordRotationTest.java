@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -99,8 +100,10 @@ class ClinicalRecordRotationTest {
         assertRotation(0, 0);
     }
 
+    // A rotation that kept returning to the bad rows would never finish.
     @Test
-    void badRowsAreCountedAndNeverStopTheRows() {
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void badRowsAreCountedAndNeverStopTheRest() {
         // More unreadable rows than one batch, all ordered before the good one.
         int bad = ClinicalRecordRotationService.BATCH_SIZE + 5;
         for (int i = 1; i <= bad; i++) {
