@@ -27,13 +27,13 @@ import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Real HTTP through Tomcat with verbose logging. Coyote is set to DEBUG above its http11 package, so
- * only the application's own setting keeps raw requests out of the log.
+ * Real HTTP through Tomcat with verbose logging. Coyote is set to TRACE, where Tomcat logs raw requests,
+ * above its http11 package, so only the application's own setting keeps them out of the log.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "logging.level.web=TRACE",
     "logging.level.org.springframework.web=TRACE",
-    "logging.level.org.apache.coyote=DEBUG"
+    "logging.level.org.apache.coyote=TRACE"
 })
 @ExtendWith(OutputCaptureExtension.class)
 class ClinicalRecordLogTest {
