@@ -22,7 +22,7 @@ class HealthEndpointTest {
                 .bodyJson()
                 .extractingPath("$.status")
                 .isEqualTo("UP");
-        assertThat(mvc.get().uri("/actuator")).hasStatus(404);
-        assertThat(mvc.get().uri("/actuator/env")).hasStatus(404);
+        assertThat(mvc.get().uri("/actuator")).hasStatus(401);
+        assertThat(mvc.get().uri("/actuator/env")).hasStatus(401);
     }
 }
