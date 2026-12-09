@@ -41,7 +41,7 @@ Clinical notes, prescriptions and attachments; user identities and roles; consen
 | Information disclosure | Uploaded file runs in a browser as script | Type taken from the leading bytes (PDF, PNG, JPEG only); downloads are `attachment`, with a generated name, `nosniff`, `no-store` and a CSP sandbox | 6 |
 | Information disclosure | Metrics or management endpoints reached from outside | Separate management port, unpublished; the API port answers only `/healthz`; Prometheus unpublished; Grafana on loopback with a password and no anonymous access; labels are route templates | 6 |
 | Information disclosure | Secret committed to the public repo | `.env` ignored, placeholders only, GitHub secret scanning and push protection | 1 |
-| Denial of service | Request flood or huge upload | Request size limits (5 MiB for a file), at most four files in memory at once, pagination, rate limiting at the edge | 3, 6 |
+| Denial of service | Request flood or huge upload | Request size limits (5 MiB for a file), at most four files in memory at once and two per user, a total time limit on an upload, pagination, rate limiting at the edge | 3, 6 |
 | Denial of service | Patient books every slot | Limit active bookings per patient | 3 |
 | Elevation of privilege | Admin reads clinical data | Normal endpoints deny admins; break-glass is separate, reasoned and audited | 5 |
 | Elevation of privilege | Admin grants themselves the doctor role | Audit role changes; a clinical read still needs patient consent | 2, 5 |
@@ -73,5 +73,6 @@ Clinical notes, prescriptions and attachments; user identities and roles; consen
 - A stolen store secret allows overwriting stored files (reads then fail the integrity check). Deleting is refused to the app's identity, but whoever controls the store or host can delete objects, and files have no copy besides backups.
 - A failed upload can leave an unreadable object in the store. Nothing removes it.
 - The database shows each file's type and exact size, and the store its ciphertext length.
-- A signed-in user who sends or reads files very slowly can occupy all four file slots, so that others get 503.
-- Containers on the app's default network (Keycloak, database) and on the monitoring network can read the app's metrics and health without a password, and the monitoring network reaches Prometheus without one.
+- A signed-in user who sends or reads files very slowly can occupy two of the four file slots; two such users together can occupy all of them, so that others, emergency reads included, get 503.
+- Containers on the app's default network (Keycloak, database), on the object_store network (the object store) and on the monitoring network can read the app's metrics and health without a password, and the monitoring network reaches Prometheus without one.
+- An internal Docker network has no published ports, but on a Linux Docker host it is still a bridge that processes on that host can reach by container address: they can reach the object store (which still needs a secret), Prometheus and the management port.

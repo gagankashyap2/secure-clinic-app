@@ -48,9 +48,25 @@ files are on a third, `object_data`. See [Object store](#object-store).
 
 ### Upgrading an existing install
 
-[Back up](#back-up-and-restore) the database, then run the setup script again. It adds any missing keys
+Back up the database, then run the setup script again. It adds any missing keys
 to `.env`, `migrate` upgrades the database in place, and the app starts. No volume has to be reset. If
 the stack does not start, see `docker compose logs migrate`.
+
+**Take the backup before you pull Phase 6.** The new compose file needs values that your `.env` does
+not have until the setup script adds them, and meanwhile `docker compose` may refuse to run commands.
+
+```bash
+export MSYS_NO_PATHCONV=1   # Git Bash only
+mkdir -p backup
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc -f /tmp/clinic.dump "$POSTGRES_DB"'
+docker compose cp db:/tmp/clinic.dump backup/clinic.dump
+docker compose exec -T db rm /tmp/clinic.dump
+```
+
+Already pulled? Name the database container itself instead: `docker ps` shows it, usually
+`secure-clinic-app-db-1` (start it with `docker start` if it is stopped). In the commands above, replace
+`docker compose exec -T db` with `docker exec secure-clinic-app-db-1`, and
+`docker compose cp db:` with `docker cp secure-clinic-app-db-1:`.
 
 Upgrading to Phase 6 adds the object store, Prometheus and Grafana, with their volumes. The setup
 script adds `OBJECT_STORE_SETUP_SECRET`, `OBJECT_STORE_APP_SECRET`, `GRAFANA_PORT` and
@@ -175,8 +191,10 @@ curl http://localhost:8080/api/attachments?patientId=$PATIENT\&appointmentId=$BO
 - **Files are not scanned for malware.** Treat a download as untrusted.
 - A list answers `id`, `createdAt`, `contentType` and `size`. One file is returned as a download with a
   generated name.
-- Each file is held in memory whole, so at most four uploads or downloads run at once; the next one
-  answers 503. So does any file request while the object store is unavailable.
+- Each file is held in memory whole, so at most four uploads or downloads run at once, and at most two
+  of one user's; the next one answers 503. So does any file request while the object store is
+  unavailable.
+- An upload must arrive within 60 seconds in total, else 408.
 - Files cannot be edited or deleted. An upload that fails after the file reached the store leaves an
   unreadable object behind.
 
@@ -377,6 +395,7 @@ export MSYS_NO_PATHCONV=1   # Git Bash only
 mkdir -p backup
 docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc -f /tmp/clinic.dump "$POSTGRES_DB"'
 docker compose cp db:/tmp/clinic.dump backup/clinic.dump
+docker compose exec -T db rm /tmp/clinic.dump
 docker compose stop app object-store
 docker compose run --rm --no-deps -v "./backup:/backup" --entrypoint tar object-store \
   -czf /backup/object-data.tgz -C /data .
@@ -391,6 +410,7 @@ export MSYS_NO_PATHCONV=1   # Git Bash only
 docker compose stop app object-store
 docker compose cp backup/clinic.dump db:/tmp/clinic.dump
 docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists /tmp/clinic.dump'
+docker compose exec -T db rm /tmp/clinic.dump
 docker compose run --rm --no-deps -v "./backup:/backup" --entrypoint sh object-store \
   -c 'find /data -mindepth 1 -delete && tar -xzf /backup/object-data.tgz -C /data'
 docker compose up -d --wait
