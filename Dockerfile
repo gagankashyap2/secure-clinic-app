@@ -9,6 +9,11 @@ RUN chmod +x mvnw && ./mvnw -B package -DskipTests
 FROM eclipse-temurin:21.0.13.1_2-jre-jammy AS runtime
 
 WORKDIR /app
+# CVE-2026-136270 is fixed in these three packages (2.35-0ubuntu3.19), but the newest base image still has
+# .18. Remove this step once a newer eclipse-temurin tag carries the fix.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade libc6 libc-bin locales \
+    && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system app && useradd --system --gid app --no-create-home app
 COPY --from=build --chown=app:app /workspace/target/secure-clinic-app-*.jar /app/app.jar
 # The audit head lives here. A new volume mounted on it takes over this owner.
