@@ -37,6 +37,8 @@ import tools.jackson.databind.json.JsonMapper;
     "logging.level.org.springframework.web=TRACE",
     "logging.level.org.springframework.security=DEBUG",
     "logging.level.org.apache.coyote=TRACE",
+    // Above Tomcat's parameter parser, which logs query values.
+    "logging.level.org.apache.tomcat=TRACE",
     // Above the S3 SDK's and the JDK HTTP client's packages, which log requests with signatures and ids.
     "logging.level.software=TRACE",
     "logging.level.software.amazon=TRACE",

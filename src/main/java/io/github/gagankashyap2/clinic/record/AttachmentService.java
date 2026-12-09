@@ -15,11 +15,16 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Attached files, under the same rules as notes. A file is encrypted before it leaves for the store, and a
  * whole file is decrypted and its tag verified before any byte of it is returned.
+ *
+ * <p>A read fetches the ciphertext between two transactions: a slow store must not hold the consent lock,
+ * which would make the patient's revocation wait, or a database connection. The second transaction checks
+ * everything again before it decrypts.
  */
 @Service
 class AttachmentService {
@@ -51,10 +56,12 @@ class AttachmentService {
     private final ConsentService consents;
     private final AuditLog audit;
     private final ObjectStore store;
+    private final TransactionOperations transaction;
 
     AttachmentService(AcceptedAppointmentAccess appointments, AttachmentRepository attachments, NoteRepository notes,
             PrescriptionRepository prescriptions, ClinicalRecordCrypto crypto, ConsentService consents,
-            AuditLog audit, ObjectStore store) {
+            AuditLog audit, ObjectStore store, TransactionOperations transaction) {
+        this.transaction = transaction;
         this.appointments = appointments;
         this.attachments = attachments;
         this.notes = notes;
@@ -81,7 +88,7 @@ class AttachmentService {
         if (earlier.isPresent()) {
             Attachment attachment = earlier.get();
             CreatedRecord same = ClinicalRecordService.replayed(attachment, patientId, appointmentId,
-                    MessageDigest.isEqual(decrypted(attachment), content));
+                    MessageDigest.isEqual(decrypted(attachment, ciphertext(attachment)), content));
             audit.allowed(AuditAction.ATTACHMENT_WRITE, patientId, same.id(), "REPLAY", 1);
             return same;
         }
@@ -108,9 +115,9 @@ class AttachmentService {
         return listed(patientId, page);
     }
 
-    @Transactional
     FileContent fileFor(UUID patientId, UUID id) {
-        return one(patientId, id);
+        Optional<byte[]> ciphertext = attachments.findByIdAndPatientId(id, patientId).flatMap(this::ciphertext);
+        return transaction.execute(status -> one(patientId, id, ciphertext));
     }
 
     // A doctor's reads: consent first, so that without it nothing is learnt about the file.
@@ -121,10 +128,18 @@ class AttachmentService {
         return listed(patientId, page);
     }
 
-    @Transactional
     FileContent fileForDoctor(UUID doctorId, UUID patientId, UUID id) {
-        consents.require(patientId, doctorId, AuditAction.ATTACHMENT_READ, id);
-        return one(patientId, id);
+        // First without waiting on anything: no grant, no look into the store.
+        Optional<Attachment> found = transaction.execute(status -> {
+            consents.require(patientId, doctorId, AuditAction.ATTACHMENT_READ, id);
+            return attachments.findByIdAndPatientId(id, patientId);
+        });
+        Optional<byte[]> ciphertext = found.flatMap(this::ciphertext);
+        // The grant may have been revoked meanwhile.
+        return transaction.execute(status -> {
+            consents.require(patientId, doctorId, AuditAction.ATTACHMENT_READ, id);
+            return one(patientId, id, ciphertext);
+        });
     }
 
     /** Not audited: the caller records the access in its own transaction. */
@@ -135,9 +150,14 @@ class AttachmentService {
                 .toList();
     }
 
+    /** What the store holds for a file. To be called outside a transaction on the read paths. */
+    Optional<byte[]> ciphertext(Attachment attachment) {
+        return store.get(attachment.getId().toString(), attachment.getSizeBytes() + TAG_BYTES);
+    }
+
     /** Not audited, as above. */
-    FileContent open(Attachment attachment) {
-        byte[] content = decrypted(attachment);
+    FileContent open(Attachment attachment, Optional<byte[]> ciphertext) {
+        byte[] content = decrypted(attachment, ciphertext);
         // The type comes from the authenticated content, not from the column beside it.
         FileType type = FileType.of(content).orElseThrow(ClinicalRecordCryptoException::new);
         return new FileContent(attachment.getId(), type, content);
@@ -149,18 +169,17 @@ class AttachmentService {
         return views;
     }
 
-    private FileContent one(UUID patientId, UUID id) {
+    private FileContent one(UUID patientId, UUID id, Optional<byte[]> ciphertext) {
         FileContent file = open(attachments.findByIdAndPatientId(id, patientId)
-                .orElseThrow(() -> ClinicalRecordService.noRecord(AuditAction.ATTACHMENT_READ, patientId, id)));
+                .orElseThrow(() -> ClinicalRecordService.noRecord(AuditAction.ATTACHMENT_READ, patientId, id)),
+                ciphertext);
         audit.allowed(AuditAction.ATTACHMENT_READ, patientId, id);
         return file;
     }
 
-    private byte[] decrypted(Attachment attachment) {
+    private byte[] decrypted(Attachment attachment, Optional<byte[]> ciphertext) {
         // A missing object is a damaged record, like a changed one.
-        byte[] ciphertext = store.get(attachment.getId().toString(), attachment.getSizeBytes() + TAG_BYTES)
-                .orElseThrow(ClinicalRecordCryptoException::new);
         return crypto.decryptContent(RecordType.ATTACHMENT, attachment.getId(), attachment.getPatientId(),
-                attachment.envelope(ciphertext));
+                attachment.envelope(ciphertext.orElseThrow(ClinicalRecordCryptoException::new)));
     }
 }

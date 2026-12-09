@@ -23,6 +23,9 @@ for name in OBJECT_STORE_SETUP_SECRET OBJECT_STORE_APP_SECRET; do
 done
 
 config=/tmp/s3.json
+# A restart finds the last start's file, which belongs to seaweed. With fs.protected_regular (Ubuntu's
+# default) not even root may rewrite it in /tmp, so it is removed first.
+rm -f "$config"
 umask 077
 cat > "$config" <<JSON
 {

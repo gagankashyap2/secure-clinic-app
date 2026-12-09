@@ -223,6 +223,51 @@ class ObjectStoreExposureTest {
     }
 
     @Test
+    @Timeout(value = 5, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aRestartedStoreServesAgain() throws Exception {
+        try (var container = TestObjectStore.container()) {
+            container.start();
+            java.net.URI before = java.net.URI.create(
+                    "http://" + container.getHost() + ":" + container.getMappedPort(8333));
+            ObjectStore.createBucket(before, TestObjectStore.setupSecret());
+            var first = new ObjectStore(before, TestObjectStore.appSecret());
+            first.put("kept", "synthetic".getBytes(StandardCharsets.UTF_8));
+            first.destroy();
+            assertThat(container.execInContainer("ln", "/tmp/s3.json", "/tmp/previous").getExitCode()).isZero();
+
+            container.getDockerClient().restartContainerCmd(container.getContainerId()).exec();
+
+            assertThat(container.execInContainer("sh", "-c", "for i in $(seq 60); do "
+                    + "wget -q -O /dev/null http://127.0.0.1:8333/healthz && exit 0; sleep 1; done; exit 1")
+                    .getExitCode()).isZero();
+            // A new file, not the old one written over: the kernel's protected_regular refuses that.
+            assertThat(container.execInContainer("stat", "-c", "%h", "/tmp/previous").getStdout().strip())
+                    .isEqualTo("1");
+            // The published port may change with a restart.
+            String port = container.getDockerClient().inspectContainerCmd(container.getContainerId()).exec()
+                    .getNetworkSettings().getPorts().getBindings()
+                    .get(com.github.dockerjava.api.model.ExposedPort.tcp(8333))[0].getHostPortSpec();
+            var again = new ObjectStore(
+                    java.net.URI.create("http://" + container.getHost() + ":" + port), TestObjectStore.appSecret());
+            assertThat(readOnceReady(again, "kept")).isEqualTo("synthetic");
+            again.destroy();
+        }
+    }
+
+    private static String readOnceReady(ObjectStore store, String key) throws InterruptedException {
+        for (int attempt = 1;; attempt++) {
+            try {
+                return new String(store.get(key, 100).orElseThrow(), StandardCharsets.UTF_8);
+            } catch (ObjectStoreException starting) {
+                if (attempt == 30) {
+                    throw starting;
+                }
+                Thread.sleep(1000);
+            }
+        }
+    }
+
+    @Test
     void anUnreachableStoreEndsTheCall() throws Exception {
         // Accepts the connection and never answers.
         try (var silent = new java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress())) {

@@ -80,9 +80,16 @@ public final class TestObjectStore {
     }
 
     private static GenericContainer<?> start() {
-        GenericContainer<?> store = new GenericContainer<>(ComposeServices.image("object-store"))
-                .withNetwork(NETWORK)
-                .withNetworkAliases("object-store")
+        GenericContainer<?> store = container().withNetwork(NETWORK).withNetworkAliases("object-store");
+        store.start();
+        ObjectStore.createBucket(
+                URI.create("http://" + store.getHost() + ":" + store.getMappedPort(8333)), SETUP_SECRET);
+        return store;
+    }
+
+    /** A store as the compose stack starts it, not yet started. */
+    public static GenericContainer<?> container() {
+        return new GenericContainer<>(ComposeServices.image("object-store"))
                 .withEnv("OBJECT_STORE_SETUP_SECRET", SETUP_SECRET)
                 .withEnv("OBJECT_STORE_APP_SECRET", APP_SECRET)
                 .withCopyFileToContainer(MountableFile.forHostPath("scripts/object-store.sh", 0755), SCRIPT)
@@ -90,9 +97,5 @@ public final class TestObjectStore {
                 .withCreateContainerCmdModifier(command -> command
                         .withEntrypoint(ComposeServices.list("object-store", "entrypoint").toArray(String[]::new)))
                 .waitingFor(Wait.forHttp("/healthz").forPort(8333).withStartupTimeout(Duration.ofMinutes(2)));
-        store.start();
-        ObjectStore.createBucket(
-                URI.create("http://" + store.getHost() + ":" + store.getMappedPort(8333)), SETUP_SECRET);
-        return store;
     }
 }

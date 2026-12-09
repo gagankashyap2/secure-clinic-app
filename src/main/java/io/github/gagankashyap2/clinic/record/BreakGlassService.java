@@ -9,12 +9,14 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Emergency reads: each needs a reason, is audited and is listed to the patient. No consent applies. */
@@ -50,9 +52,11 @@ class BreakGlassService {
     private final AuditLog audit;
     private final AttachmentService files;
     private final AttachmentRepository attachments;
+    private final TransactionOperations transaction;
 
     BreakGlassService(ClinicalRecordService records, ClinicalRecordCrypto crypto, JdbcClient sql, AuditLog audit,
-            AttachmentService files, AttachmentRepository attachments) {
+            AttachmentService files, AttachmentRepository attachments, TransactionOperations transaction) {
+        this.transaction = transaction;
         this.files = files;
         this.attachments = attachments;
         this.records = records;
@@ -80,16 +84,21 @@ class BreakGlassService {
      * One file, as its own access with its own reason. Beside the entry of the access, a second one in the
      * same transaction names the file.
      */
-    @Transactional
     AttachmentService.FileContent readFile(UUID adminId, UUID patientId, UUID attachmentId, String reason) {
         requireReason(reason);
-        Attachment attachment = attachments.findByIdAndPatientId(attachmentId, patientId)
-                .orElseThrow(() -> ClinicalRecordService.noRecord(AuditAction.BREAK_GLASS, patientId, attachmentId));
-        Stored access = store(adminId, patientId, reason);
-        AttachmentService.FileContent file = files.open(attachment);
-        record(access, patientId);
-        audit.allowed(AuditAction.ATTACHMENT_READ, patientId, attachmentId, "BREAK_GLASS", 1);
-        return file;
+        // The store is asked outside the transaction, so that a slow one holds no database connection.
+        Optional<byte[]> ciphertext = attachments.findByIdAndPatientId(attachmentId, patientId)
+                .flatMap(files::ciphertext);
+        return transaction.execute(status -> {
+            Attachment attachment = attachments.findByIdAndPatientId(attachmentId, patientId)
+                    .orElseThrow(() -> ClinicalRecordService.noRecord(AuditAction.BREAK_GLASS, patientId,
+                            attachmentId));
+            Stored access = store(adminId, patientId, reason);
+            AttachmentService.FileContent file = files.open(attachment, ciphertext);
+            record(access, patientId);
+            audit.allowed(AuditAction.ATTACHMENT_READ, patientId, attachmentId, "BREAK_GLASS", 1);
+            return file;
+        });
     }
 
     private void record(Stored access, UUID patientId) {

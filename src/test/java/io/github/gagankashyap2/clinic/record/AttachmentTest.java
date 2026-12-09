@@ -4,6 +4,7 @@ import static io.github.gagankashyap2.clinic.record.ClinicalFixtures.bearer;
 import static io.github.gagankashyap2.clinic.record.ClinicalFixtures.noteRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
@@ -46,6 +47,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** US-12: attachments are encrypted before they are stored, follow the consent rules and are limited. */
 // Pinned: log levels set by another test class otherwise carry over within the same JVM.
@@ -587,6 +589,60 @@ class AttachmentTest extends AccessTestBase {
             assertRefused(get(admin, "ADMIN", path));
             assertRefused(get(patient, "PATIENT", path));
         }
+    }
+
+    @Test
+    void aRevocationDoesNotWaitForASlowStoreAndTheHeldReadIsRefused() throws Exception {
+        UUID id = created(upload(pdf("held-marker")));
+        assertThat(grant(doctor)).hasStatus(204);
+        CountDownLatch holding = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        doAnswer(call -> {
+            holding.countDown();
+            assertThat(release.await(20, TimeUnit.SECONDS)).isTrue();
+            return call.callRealMethod();
+        }).when(store).get(any(), anyInt());
+
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            Future<MvcTestResult> read;
+            try {
+                read = executor.submit(
+                        () -> get(doctor, "DOCTOR", "/api/doctor/patients/" + patient + "/attachments/" + id));
+                assertThat(holding.await(20, TimeUnit.SECONDS)).isTrue();
+
+                assertThat(mvc.delete().uri("/api/consents/" + doctor)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(patient, "PATIENT"))).hasStatus(204);
+            } finally {
+                release.countDown();
+            }
+            MvcTestResult held = read.get(30, TimeUnit.SECONDS);
+            assertRefused(held);
+            assertThat(held).bodyText().doesNotContain("held-marker", "%PDF");
+        }
+        assertThat(entries()).last().isEqualTo(byDoctor("ATTACHMENT_READ", "DENIED", id, "NO_CONSENT"));
+    }
+
+    @Test
+    void theStoreIsReadOnlyForThoseAllowedAndOutsideAnyTransaction() {
+        UUID id = created(upload(pdf("outside-marker")));
+        List<Boolean> inTransaction = new ArrayList<>();
+        doAnswer(call -> {
+            inTransaction.add(TransactionSynchronizationManager.isActualTransactionActive());
+            return call.callRealMethod();
+        }).when(store).get(any(), anyInt());
+        String ofDoctor = "/api/doctor/patients/" + patient + "/attachments/" + id;
+
+        assertRefused(get(doctor, "DOCTOR", ofDoctor));
+        assertThat(get(UUID.randomUUID(), "PATIENT", "/api/attachments/" + id)).hasStatus(404);
+        assertThat(post(admin, "ADMIN", breakGlassFile(id), UUID.randomUUID(), "{\"reason\":\"short\"}"))
+                .hasStatus(400);
+        assertThat(inTransaction).isEmpty();
+
+        assertThat(grant(doctor)).hasStatus(204);
+        assertThat(get(doctor, "DOCTOR", ofDoctor)).hasStatusOk();
+        assertThat(get(patient, "PATIENT", "/api/attachments/" + id)).hasStatusOk();
+        assertThat(post(admin, "ADMIN", breakGlassFile(id), UUID.randomUUID(), reason())).hasStatusOk();
+        assertThat(inTransaction).containsExactly(false, false, false);
     }
 
     private static void assertDownloadHeaders(MvcTestResult result, String type, String filename) {
