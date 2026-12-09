@@ -5,7 +5,7 @@ A small, production-style clinic app with patient / doctor / admin roles where c
 Success = a reviewer clones it, runs `docker compose up`, sees green CI, security scans, 80%+ coverage, a tagged v1.0.0, a documented rollback, and a v1.1.0 that improves on it.
 
 ## Stack (only proven, widely used in industry)
-Java 21 LTS + Spring Boot 4.x (4.2.0 at project start), Spring Security + OAuth2 Resource Server, Keycloak (OIDC), PostgreSQL + Flyway, JPA/Hibernate, Maven (via Maven Wrapper), JUnit + Mockito + Testcontainers, Docker + Compose, GitHub Actions, CodeQL, Trivy, Dependabot, Prometheus + Grafana (Actuator/Micrometer), AES-256-GCM envelope encryption (Vault Transit or cloud-KMS pattern; Vault only if time allows, else app-level KEK from env with the same interface), MinIO/S3 for attachments, Angular or simple React UI only after v1.1.0.
+Java 21 LTS + Spring Boot 4.x (4.2.0 at project start), Spring Security + OAuth2 Resource Server, Keycloak (OIDC), PostgreSQL + Flyway, JPA/Hibernate, Maven (via Maven Wrapper), JUnit + Mockito + Testcontainers, Docker + Compose, GitHub Actions, CodeQL, Trivy, Dependabot, Prometheus + Grafana (Actuator/Micrometer), AES-256-GCM envelope encryption (Vault Transit or cloud-KMS pattern; Vault only if time allows, else app-level KEK from env with the same interface), SeaweedFS (S3 API) for attachments, Angular or simple React UI only after v1.1.0.
 Dropped for now (not yet proven/common enough for entry-level hiring): passkeys, post-quantum, OPA/Cedar, Argo CD, Kubernetes.
 
 ## Roles and rules
@@ -23,7 +23,7 @@ Dropped for now (not yet proven/common enough for entry-level hiring): passkeys,
 | 3 | Appointments | Slots, booking, no double booking, idempotency key | Concurrency test passes |
 | 4 | Clinical data and encryption | Notes/prescriptions, envelope encryption, key rotation | Rotate key, old data still decrypts; no PII in logs test |
 | 5 | Consent and audit | Patient grants to doctors, hash-chained audit log + verify endpoint, break-glass | Admin 403, ungranted doctor 403, tampering detected |
-| 6 | Attachments and ops | MinIO encrypted uploads, Prometheus/Grafana dashboard | Dashboard shows live metrics |
+| 6 | Attachments and ops | Encrypted uploads to S3-compatible storage (SeaweedFS), Prometheus/Grafana dashboard | Dashboard shows live metrics |
 | 7 | Release v1.0.0 | Docs, README, coverage gate, ZAP scan, SBOM, signed tagged release, image on GHCR | Full pipeline green, release published |
 | 8 | Change request | Planned v1.1 change (e.g. appointment reminders + audit export) via normal PR flow | Merged, CI green |
 | 9 | Rollback drill | Deploy v1.1.0, deliberately ship a bug, roll back to v1.0.0 (redeploy the v1.0.0 image tag; schema stays, forward-fix only), document runbook and incident note | Rollback done in minutes, verified by smoke test |

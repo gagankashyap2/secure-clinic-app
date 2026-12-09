@@ -1,0 +1,9 @@
+# Scrapes the application's management port, which only the monitoring network reaches.
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: secure-clinic-app
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["app:9091"]

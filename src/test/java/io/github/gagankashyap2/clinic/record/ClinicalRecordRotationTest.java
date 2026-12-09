@@ -69,7 +69,7 @@ class ClinicalRecordRotationTest {
 
     @BeforeEach
     void clearTables() {
-        TestDatabase.owner(url).sql("truncate notes, prescriptions, booking, slot, break_glass").update();
+        TestDatabase.owner(url).sql("truncate notes, prescriptions, attachments, booking, slot, break_glass").update();
         appointment = ClinicalFixtures.appointment(sql, doctor, patient, "ACCEPTED");
     }
 

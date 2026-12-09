@@ -17,6 +17,8 @@ import javax.crypto.spec.SecretKeySpec;
 final class ClinicalRecordCrypto {
 
     private static final int DEK_BYTES = 32;
+    /** The one field of a record that is a file. */
+    static final String CONTENT = "content";
 
     record Envelope(int keyVersion, EncryptedField wrappedDek, Map<String, EncryptedField> fields) {
 
@@ -38,19 +40,34 @@ final class ClinicalRecordCrypto {
     }
 
     Envelope encrypt(RecordType type, UUID recordId, UUID patientId, Map<String, String> fields) {
+        Map<String, byte[]> plaintexts = new HashMap<>();
+        fields.forEach((name, value) -> plaintexts.put(name, value.getBytes(StandardCharsets.UTF_8)));
+        try {
+            return seal(type, recordId, patientId, plaintexts);
+        } finally {
+            plaintexts.values().forEach(plaintext -> Arrays.fill(plaintext, (byte) 0));
+        }
+    }
+
+    Envelope encryptContent(RecordType type, UUID recordId, UUID patientId, byte[] content) {
+        return seal(type, recordId, patientId, Map.of(CONTENT, content));
+    }
+
+    /** The whole content, only after its tag has been verified. */
+    byte[] decryptContent(RecordType type, UUID recordId, UUID patientId, Envelope envelope) {
+        SecretKey dek = unwrapDek(type, recordId, patientId, envelope.keyVersion(), envelope.wrappedDek());
+        return AesGcm.decrypt(dek, fieldAad(type, recordId, patientId, CONTENT), envelope.fields().get(CONTENT));
+    }
+
+    private Envelope seal(RecordType type, UUID recordId, UUID patientId, Map<String, byte[]> plaintexts) {
         byte[] dekBytes = new byte[DEK_BYTES];
         random.nextBytes(dekBytes);
         try {
             SecretKey dek = new SecretKeySpec(dekBytes, "AES");
             Map<String, EncryptedField> encrypted = new HashMap<>();
-            for (var entry : fields.entrySet()) {
-                byte[] plaintext = entry.getValue().getBytes(StandardCharsets.UTF_8);
-                try {
-                    encrypted.put(entry.getKey(), AesGcm.encrypt(random, dek,
-                            fieldAad(type, recordId, patientId, entry.getKey()), plaintext));
-                } finally {
-                    Arrays.fill(plaintext, (byte) 0);
-                }
+            for (var entry : plaintexts.entrySet()) {
+                encrypted.put(entry.getKey(), AesGcm.encrypt(random, dek,
+                        fieldAad(type, recordId, patientId, entry.getKey()), entry.getValue()));
             }
             int version = keys.activeVersion();
             return new Envelope(version,

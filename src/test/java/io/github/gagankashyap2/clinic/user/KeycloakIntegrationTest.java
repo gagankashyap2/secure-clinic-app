@@ -365,6 +365,12 @@ class KeycloakIntegrationTest {
                 "[DELETE] /api/consents/{doctorId}",
                 "[GET] /api/consents",
                 "[POST] /api/admin/patients/{patientId}/break-glass",
+                "[POST] /api/attachments",
+                "[GET] /api/attachments",
+                "[GET] /api/attachments/{id}",
+                "[GET] /api/doctor/patients/{patientId}/attachments",
+                "[GET] /api/doctor/patients/{patientId}/attachments/{id}",
+                "[POST] /api/admin/patients/{patientId}/break-glass/attachments/{id}",
                 "[GET] /api/break-glass",
                 "[GET] /api/admin/audit/verify");
     }

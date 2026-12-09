@@ -2,6 +2,8 @@
 target/
 # The audit head of a local run outside Docker
 /data/
+# Database and object store backups
+/backup/
 *.log
 
 # Secrets and local configuration

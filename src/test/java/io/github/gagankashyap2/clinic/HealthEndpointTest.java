@@ -25,12 +25,14 @@ class HealthEndpointTest {
 
     @Test
     void onlyHealthIsExposed() {
-        assertThat(mvc.get().uri("/actuator/health"))
+        assertThat(mvc.get().uri("/healthz"))
                 .hasStatusOk()
                 .bodyJson()
                 .extractingPath("$.status")
                 .isEqualTo("UP");
         assertThat(mvc.get().uri("/actuator")).hasStatus(401);
+        assertThat(mvc.get().uri("/actuator/health")).hasStatus(401);
+        assertThat(mvc.get().uri("/actuator/prometheus")).hasStatus(401);
         assertThat(mvc.get().uri("/actuator/env")).hasStatus(401);
     }
 }

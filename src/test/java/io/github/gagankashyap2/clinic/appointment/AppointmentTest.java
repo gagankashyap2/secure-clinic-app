@@ -93,7 +93,7 @@ class AppointmentTest {
 
     @BeforeEach
     void emptyTheTables() {
-        TestDatabase.owner(url).sql("truncate notes, prescriptions, booking, slot").update();
+        TestDatabase.owner(url).sql("truncate notes, prescriptions, attachments, booking, slot").update();
     }
 
     // US-03: a doctor can change only their own slots.

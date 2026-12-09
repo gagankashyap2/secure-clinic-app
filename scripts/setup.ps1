@@ -58,3 +58,4 @@ try {
 Invoke-Compose cp scripts/demo-users.sh keycloak:/tmp/demo-users.sh
 Invoke-Compose exec -T keycloak bash /tmp/demo-users.sh
 Write-Host 'Ready. Demo users: demo-patient, demo-doctor, demo-admin. Their passwords are in .env.'
+Write-Host 'Dashboard: Grafana on this machine (GRAFANA_PORT, default 3000), user admin, GRAFANA_ADMIN_PASSWORD in .env.'

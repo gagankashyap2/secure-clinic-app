@@ -16,7 +16,7 @@ flowchart TB
     PE["5 Persistence<br/>JPA, Flyway, S3 client - ciphertext only"]
   end
   PG[("PostgreSQL<br/>ciphertext + wrapped DEK<br/>audit_log insert/select only")]
-  S3[("MinIO / S3<br/>encrypted attachments")]
+  S3[("SeaweedFS (S3)<br/>encrypted attachments<br/>private network")]
   AN["Chain-head anchor<br/>(outside the DB)"]:::sec
   OBS["Actuator -> Prometheus -> Grafana<br/>(internal network only)"]
   P & D & A -->|"HTTPS + Bearer JWT"| C1

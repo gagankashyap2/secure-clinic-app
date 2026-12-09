@@ -6,7 +6,7 @@ Clinical notes, prescriptions and attachments; user identities and roles; consen
 ## Trust boundaries
 1. Client to API
 2. API to Keycloak
-3. API to PostgreSQL and MinIO
+3. API to PostgreSQL and the object store (SeaweedFS)
 4. Source repository and CI to the published image
 
 ## Threats
@@ -34,8 +34,14 @@ Clinical notes, prescriptions and attachments; user identities and roles; consen
 | Information disclosure | Database or backup stolen | Envelope encryption of note content, medication, dose and instructions; key-encryption key stored apart from the data; no stored hash of clinical text | 4 |
 | Information disclosure | Reading another user's record by changing an ID | Check ownership or consent on every request; negative tests per endpoint | 2-5 |
 | Information disclosure | Personal data in logs or error responses | Request bodies parsed without quoting them, redacted `toString`, raw-request and path logging pinned to INFO, constant error text, log-content test | 4 |
+| Information disclosure | Object store or its backup stolen | The store holds AES-GCM ciphertext only; wrapped data keys and nonces are in the database, the key-encryption key in neither; no file names or content hashes anywhere | 6 |
+| Tampering | Stored file changed, swapped or moved to another record | The whole file is decrypted and its tag verified before any byte is returned; ciphertext and data key are bound to record type, record and patient | 6 |
+| Information disclosure | Object store used by someone else on the network | Private network shared with the app and migrate only, no published port; only the S3 port serves remote callers (master, volume and filer on loopback); every request authenticated; the app may only put and get objects, setup may only create the bucket | 6 |
+| Elevation of privilege | SeaweedFS advisories with no fixed version listed (GHSA-25hp-4mw7-9c75 S3 Tables, Iceberg and Lance without authentication; GHSA-p983-2j86-34vj STS credentials recoverable from the token) | No signing key, IAM config, IAM API, STS, catalog ports, SFTP, admin server or workers; tests start the shipped image and script and assert the described requests are refused | 6 |
+| Information disclosure | Uploaded file runs in a browser as script | Type taken from the leading bytes (PDF, PNG, JPEG only); downloads are `attachment`, with a generated name, `nosniff`, `no-store` and a CSP sandbox | 6 |
+| Information disclosure | Metrics or management endpoints reached from outside | Separate management port, unpublished; the API port answers only `/healthz`; Prometheus unpublished; Grafana on loopback with a password and no anonymous access; labels are route templates | 6 |
 | Information disclosure | Secret committed to the public repo | `.env` ignored, placeholders only, GitHub secret scanning and push protection | 1 |
-| Denial of service | Request flood or huge upload | Request and file size limits, pagination, rate limiting at the edge | 3, 6 |
+| Denial of service | Request flood or huge upload | Request size limits (5 MiB for a file), at most four files in memory at once and two per user, a total time limit on an upload, pagination, rate limiting at the edge | 3, 6 |
 | Denial of service | Patient books every slot | Limit active bookings per patient | 3 |
 | Elevation of privilege | Admin reads clinical data | Normal endpoints deny admins; break-glass is separate, reasoned and audited | 5 |
 | Elevation of privilege | Admin grants themselves the doctor role | Audit role changes; a clinical read still needs patient consent | 2, 5 |
@@ -61,3 +67,12 @@ Clinical notes, prescriptions and attachments; user identities and roles; consen
 - A malicious Keycloak administrator can impersonate any user.
 - Keycloak's user-management right also allows password resets, so a stolen service account secret allows account takeover.
 - Rate limiting is documented but depends on an edge proxy that the local setup does not include.
+- Files are not scanned for malware, and only their first bytes are checked: a file that starts like a PDF or image can contain anything. Downloaders must treat it as untrusted.
+- SeaweedFS has many recent advisories, two critical ones without a fixed version. The setup avoids the features they need; a change of image or start script must keep the exposure tests passing, and new advisories must be read.
+- The object store's traffic is plain HTTP on its private network. File contents are ciphertext, but the app's store secret and request signatures cross that network.
+- A stolen store secret allows overwriting stored files (reads then fail the integrity check). Deleting is refused to the app's identity, but whoever controls the store or host can delete objects, and files have no copy besides backups.
+- A failed upload can leave an unreadable object in the store. Nothing removes it.
+- The database shows each file's type and exact size, and the store its ciphertext length.
+- A signed-in user who sends or reads files very slowly can occupy two of the four file slots; two such users together can occupy all of them, so that others, emergency reads included, get 503.
+- Containers on the app's default network (Keycloak, database), on the object_store network (the object store) and on the monitoring network can read the app's metrics and health without a password, and the monitoring network reaches Prometheus without one.
+- An internal Docker network has no published ports, but on a Linux Docker host it is still a bridge that processes on that host can reach by container address: they can reach the object store (which still needs a secret), Prometheus and the management port.

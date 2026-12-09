@@ -1,6 +1,7 @@
 services:
   # Runs once before the app, as the schema owner: migrates, and creates or updates the restricted role
-  # the app connects as. The owner's password stays out of the running app.
+  # the app connects as, and creates the attachment bucket. The owner's password and the store's setup
+  # secret stay out of the running app.
   migrate:
     build:
       context: .
@@ -9,11 +10,16 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      object-store:
+        condition: service_healthy
+    networks: [default, object_store]
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://${POSTGRES_HOST:-db}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:?POSTGRES_DB must be set in .env}
       DB_OWNER_USERNAME: ${POSTGRES_USER:?POSTGRES_USER must be set in .env}
       DB_OWNER_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
       DB_RUNTIME_PASSWORD: ${DB_RUNTIME_PASSWORD:?DB_RUNTIME_PASSWORD must be set in .env}
+      OBJECT_STORE_URL: http://object-store:8333
+      OBJECT_STORE_SETUP_SECRET: ${OBJECT_STORE_SETUP_SECRET:?OBJECT_STORE_SETUP_SECRET must be set in .env}
     healthcheck:
       disable: true
 
@@ -26,6 +32,7 @@ services:
         condition: service_completed_successfully
       keycloak:
         condition: service_healthy
+    networks: [default, object_store, monitoring]
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://${POSTGRES_HOST:-db}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:?POSTGRES_DB must be set in .env}
       SPRING_DATASOURCE_USERNAME: clinic_runtime
@@ -36,6 +43,8 @@ services:
       KEYCLOAK_SERVICE_CLIENT_SECRET: ${CLINIC_SERVICE_CLIENT_SECRET:?CLINIC_SERVICE_CLIENT_SECRET must be set in .env}
       CLINICAL_KEK_ACTIVE_VERSION: ${CLINICAL_KEK_ACTIVE_VERSION:-1}
       CLINICAL_KEK_KEYS_JSON: ${CLINICAL_KEK_KEYS_JSON:?CLINICAL_KEK_KEYS_JSON must be set in .env}
+      OBJECT_STORE_URL: http://object-store:8333
+      OBJECT_STORE_APP_SECRET: ${OBJECT_STORE_APP_SECRET:?OBJECT_STORE_APP_SECRET must be set in .env}
     volumes:
       # The audit log's head, kept apart from the database.
       - audit_head:/var/lib/clinic/audit
@@ -81,6 +90,79 @@ services:
       timeout: 5s
       retries: 5
 
+  # Holds attachment ciphertext only. No published port, and a network that only the app and migrate share.
+  # Read scripts/object-store.sh before changing how it starts.
+  object-store:
+    image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    entrypoint: ["/bin/sh", "/usr/local/bin/object-store.sh"]
+    environment:
+      OBJECT_STORE_SETUP_SECRET: ${OBJECT_STORE_SETUP_SECRET:?OBJECT_STORE_SETUP_SECRET must be set in .env}
+      OBJECT_STORE_APP_SECRET: ${OBJECT_STORE_APP_SECRET:?OBJECT_STORE_APP_SECRET must be set in .env}
+    volumes:
+      - object_data:/data
+      - ./scripts/object-store.sh:/usr/local/bin/object-store.sh:ro
+    networks: [object_store]
+    # Time to write everything out before Docker kills it; backups are taken from the stopped store.
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  # Not published: Grafana is the only way in.
+  prometheus:
+    image: prom/prometheus:v3.13.6-distroless@sha256:87693aa00ec4c4460b9ee0d24ae687a456c6c05a3969a6ef094e5252789fd1e7
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks: [monitoring]
+    healthcheck:
+      test: ["CMD", "/bin/promtool", "check", "healthy"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  grafana:
+    image: grafana/grafana:13.3.3@sha256:0446304a3080a17bd1a795e37471547791d04ca3a72f40279013202e04a61e64
+    environment:
+      # Takes effect when the grafana_data volume is first created.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD must be set in .env}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: "false"
+      # Nothing is downloaded or reported at run time.
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    # monitoring reaches Prometheus; grafana_host exists only so that the port below can be published.
+    networks: [monitoring, grafana_host]
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+
+networks:
+  default:
+  grafana_host:
+  object_store:
+    internal: true
+  monitoring:
+    internal: true
+
 volumes:
   postgres_data:
   audit_head:
+  object_data:
+  prometheus_data:
+  grafana_data:

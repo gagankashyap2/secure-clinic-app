@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -39,6 +40,15 @@ class BreakGlassController {
             @Valid Paging paging) {
         Request request = RequestBodies.read(json, body, Request.class);
         return breakGlass.read(Actor.requireId(admin), patientId, request.reason(), paging.pageable());
+    }
+
+    @PostMapping(path = "/api/admin/patients/{patientId}/break-glass/attachments/{id}",
+            consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<byte[]> file(Authentication admin, @PathVariable UUID patientId, @PathVariable UUID id,
+            InputStream body) {
+        Request request = RequestBodies.read(json, body, Request.class);
+        return AttachmentController.download(
+                breakGlass.readFile(Actor.requireId(admin), patientId, id, request.reason()));
     }
 
     @GetMapping("/api/break-glass")

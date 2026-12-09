@@ -130,9 +130,36 @@ class ClinicalRecordCryptoTest {
                 new ClinicalRecordService.CreatedRecord(id, at),
                 new ClinicalRecordService.NoteView(id, at, "secret-content"),
                 new ClinicalRecordService.PrescriptionView(id, at, "secret-medication", "secret-dose",
-                        "secret-instructions"))) {
+                        "secret-instructions"),
+                new AttachmentService.AttachmentView(id, at, "secret-type", 2030),
+                new AttachmentService.FileContent(id, FileType.PDF, "secret".getBytes()))) {
             assertThat(dto.toString()).doesNotContain("secret", id.toString(), other.toString(), "2030");
         }
+    }
+
+    // US-12: a file is bound to its record type, record and patient like any other field.
+    @Test
+    void aFileDecryptsOnlyAsThatAttachmentOfThatPatient() {
+        ClinicalRecordCrypto crypto = crypto(1, TestClinicalCrypto.keyBytes());
+        UUID id = UUID.randomUUID();
+        UUID patient = UUID.randomUUID();
+        byte[] content = "%PDF-synthetic".getBytes();
+
+        var envelope = crypto.encryptContent(RecordType.ATTACHMENT, id, patient, content);
+
+        assertThat(crypto.decryptContent(RecordType.ATTACHMENT, id, patient, envelope)).isEqualTo(content);
+        assertRejected(() -> crypto.decryptContent(RecordType.NOTE, id, patient, envelope));
+        assertRejected(() -> crypto.decryptContent(RecordType.ATTACHMENT, UUID.randomUUID(), patient, envelope));
+        assertRejected(() -> crypto.decryptContent(RecordType.ATTACHMENT, id, UUID.randomUUID(), envelope));
+        // The data key unwrapped for the right record still does not open the content as something else.
+        var key = crypto.unwrapDek(RecordType.ATTACHMENT, id, patient, 1, envelope.wrappedDek());
+        var field = envelope.fields().get(ClinicalRecordCrypto.CONTENT);
+        for (RecordType other : List.of(RecordType.NOTE, RecordType.PRESCRIPTION)) {
+            assertRejected(() -> crypto.decryptField(key, other, id, patient, "content", field));
+        }
+        assertRejected(() -> crypto.decryptField(key, RecordType.ATTACHMENT, UUID.randomUUID(), patient, "content",
+                field));
+        assertRejected(() -> crypto.decryptField(key, RecordType.ATTACHMENT, id, UUID.randomUUID(), "content", field));
     }
 
     private static ClinicalRecordCrypto crypto(int activeVersion, Map<Integer, byte[]> keys) {

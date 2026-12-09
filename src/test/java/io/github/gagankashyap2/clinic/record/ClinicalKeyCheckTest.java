@@ -36,7 +36,7 @@ class ClinicalKeyCheckTest {
     private final String database = TestDatabase.newDatabase();
 
     @ParameterizedTest
-    @ValueSource(strings = {"notes", "prescriptions", "break_glass"})
+    @ValueSource(strings = {"notes", "prescriptions", "break_glass", "attachments"})
     void aMissingKeyUsedByRecordsStopsStartup(String type) {
         try (var context = start(2, keyring(ONE, TWO))) {
             store(context, type);
@@ -127,6 +127,10 @@ class ClinicalKeyCheckTest {
                     .param("patient", patient)
                     .param("admin", UUID.randomUUID())
                     .update();
+        } else if (type.equals("attachments")) {
+            var envelope = crypto.encryptContent(RecordType.ATTACHMENT, id, patient, new byte[] {1});
+            context.getBean(AttachmentRepository.class).saveAndFlush(new Attachment(id, patient, doctor, appointment,
+                    UUID.randomUUID(), Instant.now(), envelope, FileType.PDF, 1));
         } else if (type.equals("notes")) {
             var envelope = crypto.encrypt(RecordType.NOTE, id, patient, Map.of("content", "synthetic"));
             context.getBean(NoteRepository.class).saveAndFlush(
@@ -146,6 +150,7 @@ class ClinicalKeyCheckTest {
     private ConfigurableApplicationContext start(int activeVersion, String keys) {
         return new SpringApplicationBuilder(SecureClinicApplication.class).run(
                 "--server.port=0",
+                "--management.server.port=0",
                 "--spring.datasource.url=" + database,
                 "--spring.datasource.username=" + TestDatabase.username(),
                 "--spring.datasource.password=" + TestDatabase.password(),

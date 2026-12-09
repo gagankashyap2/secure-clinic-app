@@ -79,6 +79,7 @@ class DenialSummaryTest {
     private ConfigurableApplicationContext start(String window) {
         return new SpringApplicationBuilder(SecureClinicApplication.class).run(
                 "--server.port=0",
+                "--management.server.port=0",
                 "--spring.datasource.url=" + database,
                 "--spring.datasource.username=" + TestDatabase.username(),
                 "--spring.datasource.password=" + TestDatabase.password(),
