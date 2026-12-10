@@ -1,0 +1,165 @@
+name: Release
+
+# Only a pushed version tag starts this workflow, so no pull request can run it.
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/gagankashyap2/secure-clinic-app
+
+jobs:
+  release:
+    name: Verify, build, publish, sign and release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      checks: read
+    steps:
+      # Refusals come first, before anything is built or published. Values from the event reach the
+      # shell only through environment variables.
+      - name: Refuse unless the tag is a verified annotated tag on a green commit of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Tag $TAG is not vMAJOR.MINOR.PATCH"; exit 1; }
+
+          ref=$(gh api "repos/$REPO/git/ref/tags/$TAG")
+          [ "$(jq -r .object.type <<<"$ref")" = tag ] || { echo "Tag $TAG is not annotated"; exit 1; }
+          tag_sha=$(jq -r .object.sha <<<"$ref")
+
+          tag=$(gh api "repos/$REPO/git/tags/$tag_sha")
+          [ "$(jq -r .verification.verified <<<"$tag")" = true ] \
+            || { echo "GitHub does not report tag $TAG as verified"; exit 1; }
+          [ "$(jq -r .object.type <<<"$tag")" = commit ] || { echo "Tag $TAG does not point at a commit"; exit 1; }
+          commit=$(jq -r .object.sha <<<"$tag")
+          [ "$commit" = "$GITHUB_SHA" ] || { echo "Tag commit differs from the triggering commit"; exit 1; }
+
+          status=$(gh api "repos/$REPO/compare/main...$commit" --jq .status)
+          case "$status" in
+            identical|behind) ;;
+            *) echo "Commit $commit is not on main (status: $status)"; exit 1 ;;
+          esac
+
+          for check in "Build, test, and scan image" "ZAP baseline scan" "CodeQL analysis"; do
+            passed=$(gh api "repos/$REPO/commits/$commit/check-runs" --paginate \
+              --jq '.check_runs[] | select(.conclusion == "success") | .name')
+            grep -Fxq "$check" <<<"$passed" || { echo "CI check '$check' has not passed on $commit"; exit 1; }
+          done
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Refuse unless the changelog has this version
+        run: |
+          set -euo pipefail
+          awk -v v="$VERSION" '
+            $0 == "## [" v "]" || $0 == "## " v { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          grep -q '[^[:space:]]' release-notes.md || { echo "CHANGELOG.md has no section for $VERSION"; exit 1; }
+
+      - name: Log in to GHCR
+        env:
+          GITHUB_TOKEN_VALUE: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$GITHUB_TOKEN_VALUE" | docker login ghcr.io -u "$ACTOR" --password-stdin
+
+      - name: Refuse if the image tag already exists in GHCR
+        run: |
+          # Fail closed: only a clear "not found" answer lets the release continue.
+          if out=$(docker manifest inspect "$IMAGE:$VERSION" 2>&1); then
+            echo "$IMAGE:$VERSION already exists; image tags are never overwritten"
+            exit 1
+          fi
+          case "$out" in
+            *"no such manifest"*|*"manifest unknown"*|*"not found"*) ;;
+            *) echo "Could not confirm that $IMAGE:$VERSION is absent; refusing"; exit 1 ;;
+          esac
+
+      - name: Set up Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Build and test
+        run: ./mvnw -B verify
+
+      - name: Build container image
+        run: docker build --tag "$IMAGE:$VERSION" .
+
+      - name: Scan container image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ghcr.io/gagankashyap2/secure-clinic-app:${{ env.VERSION }}
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+          format: table
+
+      - name: Push image and record its digest
+        run: |
+          set -euo pipefail
+          docker push "$IMAGE:$VERSION"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")
+          digest="${digest#*@}"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No digest recorded"; exit 1; }
+          echo "$digest" > image-digest.txt
+          echo "DIGEST=$digest" >> "$GITHUB_ENV"
+
+      - name: Write the CycloneDX SBOM of the pushed image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ghcr.io/gagankashyap2/secure-clinic-app@${{ env.DIGEST }}
+          format: cyclonedx
+          output: sbom.cdx.json
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign the image digest and attest the SBOM (keyless)
+        run: |
+          set -euo pipefail
+          cosign sign --yes "$IMAGE@$DIGEST"
+          cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$IMAGE@$DIGEST"
+
+      - name: Verify what was just published
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          identity="^https://github.com/$REPO/.github/workflows/release.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$"
+          issuer="https://token.actions.githubusercontent.com"
+          cosign verify "$IMAGE@$DIGEST" \
+            --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" > /dev/null
+          cosign verify-attestation --type cyclonedx "$IMAGE@$DIGEST" \
+            --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" > /dev/null
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          {
+            cat release-notes.md
+            printf '\n## Image\n\n`%s@%s`\n' "$IMAGE" "$DIGEST"
+          } > release-body.md
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file release-body.md \
+            sbom.cdx.json image-digest.txt

@@ -14,7 +14,9 @@ consent, emergency access, a tamper-evident audit log and a metrics dashboard. S
 You need Docker. The setup script creates or completes `.env`: it adds missing keys and replaces
 `change-me` placeholders with random values, and leaves every other value alone. It then starts the
 stack and adds the users `demo-patient`, `demo-doctor` and `demo-admin`. Do not copy
-`.env.example` by hand; run the script.
+`.env.example` by hand; run the script. A plain `docker compose up` does not work on a fresh clone:
+the compose file needs the `.env` values that only the script creates. Use the script first, then
+`docker compose` for everything later (stop, logs, restart).
 
 ```bash
 bash scripts/setup.sh
@@ -429,6 +431,17 @@ Grafana):
 ```
 
 On Windows, use `.\mvnw.cmd verify`.
+
+Coverage is checked in `verify`: the build fails below 80% line coverage (JaCoCo). The report is
+`target/site/jacoco/index.html`.
+
+## Releases
+
+Version 1.0.0 is published as `ghcr.io/gagankashyap2/secure-clinic-app` with a signed tag, an SBOM, a
+signature and an SBOM attestation. See [SECURITY.md](SECURITY.md#verify-a-release) to verify them,
+the [changelog](CHANGELOG.md) for what changed, and the [rollback runbook](docs/runbooks/rollback.md).
+CI also runs a ZAP baseline scan of the unauthenticated surface; accepted alerts are listed with
+reasons in `.zap/rules.tsv`.
 
 ## Architecture
 

@@ -2,7 +2,7 @@
 
 ## Goal
 A small, production-style clinic app with patient / doctor / admin roles where clinical data is encrypted, access is consent-based, every access is audited, and the whole thing ships through a strict CI/CD pipeline. Synthetic data only. Public GitHub repo: `secure-clinic-app`.
-Success = a reviewer clones it, runs `docker compose up`, sees green CI, security scans, 80%+ coverage, a tagged v1.0.0, a documented rollback, and a v1.1.0 that improves on it.
+Success = a reviewer clones it, runs the setup script (which starts the stack with `docker compose`), sees green CI, security scans, 80%+ coverage, a tagged v1.0.0, a documented rollback, and a v1.1.0 that improves on it.
 
 ## Stack (only proven, widely used in industry)
 Java 21 LTS + Spring Boot 4.x (4.2.0 at project start), Spring Security + OAuth2 Resource Server, Keycloak (OIDC), PostgreSQL + Flyway, JPA/Hibernate, Maven (via Maven Wrapper), JUnit + Mockito + Testcontainers, Docker + Compose, GitHub Actions, CodeQL, Trivy, Dependabot, Prometheus + Grafana (Actuator/Micrometer), AES-256-GCM envelope encryption (Vault Transit or cloud-KMS pattern; Vault only if time allows, else app-level KEK from env with the same interface), SeaweedFS (S3 API) for attachments, Angular or simple React UI only after v1.1.0.
