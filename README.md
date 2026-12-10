@@ -108,6 +108,7 @@ Send the `access_token` as `Authorization: Bearer <token>`.
 | `PUT /api/admin/users/{id}/enabled` | admin | `enabled` |
 | `PUT /api/admin/users/{id}/role` | admin | `role` |
 | `GET /api/admin/audit/verify` | admin | |
+| `GET /api/admin/audit/export?from=...&to=...` | admin | ISO instants, both required; see [Audit export](#audit-export) |
 
 Creating a user returns a one-time password, shown only once. The new user must change it at
 <http://localhost:8081/realms/clinic/account> before signing in (at least 12 characters).
@@ -144,8 +145,20 @@ their current access token expires.
   slots; the booking lists show the latest appointments first. `GET /api/doctor/bookings` also takes
   `status` (`REQUESTED`, `ACCEPTED`, `REFUSED` or `CANCELLED`).
 
-Not built: notifications, slot editing, recurring slots and rate limiting. Disabling a doctor does
+Not built: email or push notifications (see [Reminders](#reminders)), slot editing, recurring slots and rate limiting. Disabling a doctor does
 not remove their open slots, which stay bookable.
+
+### Reminders
+
+| Request | Role | Input |
+|---|---|---|
+| `GET /api/reminders` | patient, doctor | `hours` (1 to 72, default 24) |
+
+- Lists the caller's own accepted appointments that start within the next `hours`, soonest first,
+  as `id` (the booking), `start` and `end`. Nothing else: no names, ids of other users, reasons or notes.
+- The caller is always the token's user; there is no id parameter. An admin gets 403, recorded as a
+  denial. `hours` outside 1 to 72, or not a whole number, answers 400.
+- Reminders are worked out when asked. Nothing is sent: there is no email, push message or scheduler.
 
 ### Clinical records
 
@@ -265,6 +278,27 @@ request paths. A patient listing their own consents or emergency accesses is not
 The head is what reveals entries cut from the end of the log, so run **one app instance** and protect
 the `audit_head` volume. Anyone with access to the host or the running app can rewrite both. For a
 check they cannot reach, copy the head file elsewhere from time to time and compare.
+
+### Audit export
+
+`GET /api/admin/audit/export?from=<instant>&to=<instant>` (admin only) answers the entries with
+`from <= time < to` as CSV, for rechecking the chain offline. Both bounds are required ISO instants
+(such as `2030-01-31T00:00:00Z`), and `from` must be before `to`.
+
+- Columns: `sequence, time, actor_id, role, action, outcome, patient_id, target_id, correlation_id, code,
+  occurrences, previous_hash, hash` (hashes in hex). Each entry's `previous_hash` is the `hash` of the one before.
+- **Never exported:** clinical text, reasons, user names and request paths. The log holds none of them;
+  the export lists these columns and nothing else. The `code` of an emergency read is a digest of its
+  encrypted reason, not the reason.
+- At most 31 days and 5000 entries. More answers 422 and nothing is sent; narrow the range. An export
+  is never cut short.
+- The export itself is an `AUDIT_EXPORT` entry, written before any data is sent. If it or the head file
+  cannot be written, the answer is 503 with no body. Patients and doctors get 403, recorded as a denial.
+- A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, so a
+  spreadsheet shows it as text. Only `code` can be affected, never the hashes. Cells with commas, quotes or
+  line breaks are quoted.
+- The response is `text/csv`, an `attachment`, `nosniff` and `no-store`. It holds ids and times of every
+  entry in range: keep the file as carefully as the log.
 
 ### Re-anchoring
 

@@ -336,6 +336,8 @@ class KeycloakIntegrationTest {
 
         assertThat(routes).containsExactlyInAnyOrder(
                 "[GET] /api/me",
+                "[GET] /api/reminders",
+                "[GET] /api/admin/audit/export",
                 "[POST] /api/admin/users",
                 "[POST] /api/admin/clinical-records/rotate",
                 "[PUT] /api/admin/users/{id}/enabled",
