@@ -1,6 +1,6 @@
 # ADR 0003: Trunk-based Git workflow
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 One developer, strict quality gates, and releases that must be easy to roll back.

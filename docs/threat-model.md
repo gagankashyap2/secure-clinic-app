@@ -28,6 +28,7 @@ Clinical notes, prescriptions and attachments; user identities and roles; consen
 | Tampering | Record written without a current appointment | Accepted booking of this doctor and patient, from slot start to 24 hours after its end, share-locked until the write commits | 4 |
 | Tampering | Retried or replayed write creates a duplicate record | `Idempotency-Key` unique per doctor; a different body is refused | 4 |
 | Tampering | Malicious dependency or CI action | Dependabot, Trivy, CodeQL, actions pinned by commit SHA, least-privilege workflow tokens | 1 |
+| Tampering | Tampered or substituted release artifact (image, tag, SBOM) | Release workflow starts only from a pushed `v*.*.*` tag, refuses an unsigned, unannotated or off-main tag, a commit without green CI and an existing image tag; the image is scanned by Trivy, pushed by digest with no `latest`, signed and its CycloneDX SBOM attested with keyless cosign; consumers verify against the workflow identity; no stored signing secrets | 7 |
 | Elevation of privilege | Admin takes over a patient or doctor account to read records | API offers no password, email, MFA or impersonation actions; app admins have no Keycloak console access | 2 |
 | Elevation of privilege | Keycloak service account credential stolen | Minimum rights, secret outside the repo, never logged | 2 |
 | Repudiation | User denies reading or changing a record | Audit actor, action, target, time and outcome | 5 |

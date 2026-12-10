@@ -1,6 +1,6 @@
 # ADR 0001: Keycloak for authentication
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 The app needs login, roles and token issuance. Writing password and session handling ourselves is a large security risk.

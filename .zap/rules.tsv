@@ -1,0 +1,7 @@
+# ZAP baseline rules. Columns, tab separated: rule id, action, name.
+# Any alert that is not listed as IGNORE below fails the CI job.
+# Every IGNORE needs a comment line directly above it that gives the reason and the date (YYYY-MM-DD)
+# it was added or last re-read. Change this file only by reviewed pull request, and re-read every
+# entry before each release.
+#
+# No ignores yet. Add one only after a real run shows an alert that is accepted, with its reason.

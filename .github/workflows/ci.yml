@@ -41,6 +41,33 @@ jobs:
           exit-code: '1'
           format: table
 
+  zap-baseline:
+    name: ZAP baseline scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Start the stack with the setup script
+        run: bash scripts/setup.sh
+
+      # Passive baseline against the unauthenticated surface only. Any alert that is not an IGNORE in
+      # .zap/rules.tsv fails the job (no -I flag). The config is copied so the container can read it.
+      - name: ZAP baseline scan
+        run: |
+          wrk="$RUNNER_TEMP/zap-wrk"
+          mkdir "$wrk"
+          cp .zap/rules.tsv "$wrk/rules.tsv"
+          chmod -R a+rwX "$wrk"
+          docker run --rm --network host -v "$wrk:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
+            zap-baseline.py -t http://localhost:8080 -c rules.tsv
+
+      - name: Show stack logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail=100
+
   codeql:
     name: CodeQL analysis
     runs-on: ubuntu-latest
