@@ -483,11 +483,14 @@ reasons in `.zap/rules.tsv`.
 
 ### Upgrade from 1.0.0 to 1.1.0
 
-The schema is unchanged: there is no migration and there are no new variables. Take the image digest
-from the 1.1.0 release notes, pull it by digest, then run `docker compose pull` and
-`docker compose up -d` (or `up -d --build`). Smoke test `/healthz` and a patient booking. Rolling back
-to 1.0.0 by digest still works (see the [drill](docs/incidents/drill-2026-12-10.md)); 1.1.0 adds no
-schema, so the old image runs against the same database.
+The schema is unchanged: there is no migration and there are no new variables. The compose file builds
+the app from source, so update the source to the `v1.1.0` tag and rebuild: `docker compose up -d --build`
+(a plain `up -d` can keep running the image built from 1.0.0). To run the published image instead, pin
+its digest from the 1.1.0 release notes with the override in the
+[rollback runbook](docs/runbook-rollback.md). Smoke test `/healthz` and a signed-in
+`GET /api/bookings`. Rolling back to 1.0.0 by digest still works (see the
+[drill](docs/incidents/drill-2026-12-10.md)); 1.1.0 adds no schema, so the old image runs against the
+same database.
 
 ## Architecture
 
