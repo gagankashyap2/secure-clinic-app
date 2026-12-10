@@ -192,7 +192,9 @@ class AuditExportTest {
     @ParameterizedTest
     @ValueSource(strings = {"", "from=2030-01-01T00:00:00Z", "to=2030-01-02T00:00:00Z",
         "from=yesterday&to=2030-01-02T00:00:00Z", "from=2030-01-02T00:00:00Z&to=2030-01-01T00:00:00Z",
-        "from=2030-01-01T00:00:00Z&to=2030-01-01T00:00:00Z"})
+        "from=2030-01-01T00:00:00Z&to=2030-01-01T00:00:00Z",
+        "from=-999999999-01-01T00:00:00Z&to=2030-01-01T00:00:00Z",
+        "from=2030-01-01T00:00:00Z&to=+999999999-12-31T00:00:00Z"})
     void bothEndsOfTheRangeAreRequiredAndInOrder(String query) {
         assertThat(mvc.get().uri("/api/admin/audit/export?" + query)
                 .header(HttpHeaders.AUTHORIZATION, bearer(admin, "ADMIN"))).hasStatus(400);

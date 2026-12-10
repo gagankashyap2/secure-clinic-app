@@ -32,6 +32,8 @@ class AuditExportController {
 
     static final Duration MAX_RANGE = Duration.ofDays(31);
     static final int MAX_ROWS = 5_000;
+    private static final Instant EARLIEST = Instant.parse("2000-01-01T00:00:00Z");
+    private static final Instant LATEST = Instant.parse("2200-01-01T00:00:00Z");
 
     private static final String HEADER = "sequence,time,actor_id,role,action,outcome,patient_id,target_id,"
             + "correlation_id,code,occurrences,previous_hash,hash";
@@ -47,7 +49,7 @@ class AuditExportController {
     /** From is included, to is not. */
     @GetMapping("/api/admin/audit/export")
     ResponseEntity<byte[]> export(@RequestParam Instant from, @RequestParam Instant to) {
-        if (!from.isBefore(to)) {
+        if (from.isBefore(EARLIEST) || to.isAfter(LATEST) || !from.isBefore(to)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid request");
         }
         if (Duration.between(from, to).compareTo(MAX_RANGE) > 0) {

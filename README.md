@@ -283,7 +283,7 @@ check they cannot reach, copy the head file elsewhere from time to time and comp
 
 `GET /api/admin/audit/export?from=<instant>&to=<instant>` (admin only) answers the entries with
 `from <= time < to` as CSV, for rechecking the chain offline. Both bounds are required ISO instants
-(such as `2030-01-31T00:00:00Z`), and `from` must be before `to`.
+(such as `2030-01-31T00:00:00Z`) between the years 2000 and 2200, and `from` must be before `to`.
 
 - Columns: `sequence, time, actor_id, role, action, outcome, patient_id, target_id, correlation_id, code,
   occurrences, previous_hash, hash` (hashes in hex). Each entry's `previous_hash` is the `hash` of the one before.
@@ -293,7 +293,11 @@ check they cannot reach, copy the head file elsewhere from time to time and comp
 - At most 31 days and 5000 entries. More answers 422 and nothing is sent; narrow the range. An export
   is never cut short.
 - The export itself is an `AUDIT_EXPORT` entry, written before any data is sent. If it or the head file
-  cannot be written, the answer is 503 with no body. Patients and doctors get 403, recorded as a denial.
+  cannot be written, the answer is 503 with no body; a retry after a failed head write adds a second
+  `AUDIT_EXPORT` entry. Patients and doctors get 403, recorded as a denial.
+- The range filters on the entry time, which is taken just before the entry's place in the chain. Near a
+  boundary the first or last rows can be out of sequence order, so recheck from the first `previous_hash`
+  that is in the file.
 - A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, so a
   spreadsheet shows it as text. Only `code` can be affected, never the hashes. Cells with commas, quotes or
   line breaks are quoted.
