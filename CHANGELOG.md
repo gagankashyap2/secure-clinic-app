@@ -3,7 +3,7 @@
 Release notes for each version. The release workflow copies the section of the tagged version into
 the GitHub release, so every release needs one.
 
-## [Unreleased] (planned for 1.1.0, not released)
+## [1.1.0]
 
 ### Added
 - Appointment reminders: `GET /api/reminders?hours=` lists the caller's own accepted appointments that
@@ -14,6 +14,11 @@ the GitHub release, so every release needs one.
   (otherwise 422). Each export is itself an `AUDIT_EXPORT` entry, written before any data is sent; if it
   cannot be written the answer is 503 with no data. Never exported: clinical text, reasons, names or
   request paths. Cells that could run as spreadsheet formulas get a leading `'`.
+
+### Docs
+- One rollback runbook: the stale stub `docs/runbooks/rollback.md` is removed and every link points to
+  [docs/runbook-rollback.md](docs/runbook-rollback.md).
+- Upgrade notes from 1.0.0 in the README.
 
 ### Database
 - No migration. The schema is unchanged and v1.0.0 runs against it.

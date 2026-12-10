@@ -6,9 +6,11 @@ import static io.github.gagankashyap2.clinic.RepoFiles.text;
 import static io.github.gagankashyap2.clinic.RepoFiles.yaml;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
@@ -204,17 +206,29 @@ class ReleaseControlsTest {
 
     @Test
     void changelogAdrsThreatModelSecurityPolicyAndRunbookAreInPlace() {
-        assertThat(text("CHANGELOG.md")).containsPattern("(?m)^## \\[1\\.0\\.0\\]");
+        String changelog = text("CHANGELOG.md");
+        assertThat(changelog).containsPattern("(?m)^## \\[1\\.0\\.0\\]$");
+        assertThat(changelog).doesNotContain("[Unreleased]");
+        Matcher pom = Pattern.compile("</parent>\\s*<groupId>[^<]*</groupId>\\s*<artifactId>[^<]*</artifactId>\\s*<version>([^<]+)</version>")
+                .matcher(text("pom.xml"));
+        assertThat(pom.find()).as("project version in pom.xml").isTrue();
+        String version = pom.group(1).trim();
+        assertThat(changelog).as("CHANGELOG.md needs the exact line for pom version " + version)
+                .containsPattern("(?m)^## \\[" + Pattern.quote(version) + "\\]\\r?$");
+        assertThat(version).isEqualTo("1.1.0");
         assertThat(text("docs/adr/0001-keycloak-authentication.md")).contains("Status: Accepted");
         assertThat(text("docs/adr/0003-trunk-based-git.md")).contains("Status: Accepted");
         assertThat(text("docs/threat-model.md"))
                 .containsPattern("(?m)^\\| Tampering \\| Tampered or substituted release artifact .*cosign.* \\| 7 \\|$");
 
         String security = text("SECURITY.md");
-        assertThat(security).contains("v1.0.x", "git tag -v", "cosign verify ", "cosign verify-attestation --type cyclonedx",
+        assertThat(security).contains("v1.1.x", "git tag -v v1.1.0","cosign verify ", "cosign verify-attestation --type cyclonedx",
                 "--certificate-identity-regexp", "--certificate-oidc-issuer", "no `latest` tag");
 
-        assertThat(text("docs/runbooks/rollback.md")).contains("by digest", "@sha256:", "/healthz");
+        assertThat(text("docs/runbook-rollback.md")).contains("the digest of the last good release", "@sha256:", "/healthz");
+        assertThat(Files.exists(RepoFiles.root().resolve("docs/runbooks/rollback.md"))).as("stale stub").isFalse();
+        assertThat(text("README.md")).contains("docs/runbook-rollback.md").doesNotContain("runbooks/rollback.md");
+        assertThat(text("docs/PLAN.md")).doesNotContain("runbooks/rollback.md");
     }
 
     private static List<String> stepNames(String file) {
