@@ -4,4 +4,6 @@
 # it was added or last re-read. Change this file only by reviewed pull request, and re-read every
 # entry before each release.
 #
-# No ignores yet. Add one only after a real run shows an alert that is accepted, with its reason.
+# Add an ignore only after a real run shows an alert that is accepted, with its reason.
+# Informational only: the unauthenticated 401 answers are meant not to be stored by caches (2026-12-09)
+10049	IGNORE	Non-Storable Content
