@@ -36,7 +36,7 @@ Dropped for now (not yet proven/common enough for entry-level hiring): passkeys,
 - Token discipline: plan first, one slice per session, handoff file, Haiku for exploration/tests, Sonnet for building, wrapper scripts that print only failures.
 
 ## Rollback approach (decided up front)
-Immutable versioned images on GHCR; deploy by tag. Database changes follow expand/contract (backward-compatible migrations), so rolling the app back never needs a destructive DB change. Runbook in /docs/runbooks/rollback.md.
+Immutable versioned images on GHCR; deploy by tag. Database changes follow expand/contract (backward-compatible migrations), so rolling the app back never needs a destructive DB change. Runbook in /docs/runbook-rollback.md.
 
 ## Timeline
 About 4 weeks part-time: phases 1-3 week 1, 4-5 week 2, 6-7 week 3, 8-10 week 4.
