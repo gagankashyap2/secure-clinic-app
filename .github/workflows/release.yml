@@ -51,9 +51,9 @@ jobs:
           esac
 
           for check in "Build, test, and scan image" "ZAP baseline scan" "CodeQL analysis"; do
-            gh api "repos/$REPO/commits/$commit/check-runs" --paginate \
-              --jq '.check_runs[] | select(.conclusion == "success") | .name' \
-              | grep -Fxq "$check" || { echo "CI check '$check' has not passed on $commit"; exit 1; }
+            passed=$(gh api "repos/$REPO/commits/$commit/check-runs" --paginate \
+              --jq '.check_runs[] | select(.conclusion == "success") | .name')
+            grep -Fxq "$check" <<<"$passed" || { echo "CI check '$check' has not passed on $commit"; exit 1; }
           done
           echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
 
@@ -80,10 +80,15 @@ jobs:
 
       - name: Refuse if the image tag already exists in GHCR
         run: |
-          if docker manifest inspect "$IMAGE:$VERSION" > /dev/null 2>&1; then
+          # Fail closed: only a clear "not found" answer lets the release continue.
+          if out=$(docker manifest inspect "$IMAGE:$VERSION" 2>&1); then
             echo "$IMAGE:$VERSION already exists; image tags are never overwritten"
             exit 1
           fi
+          case "$out" in
+            *"no such manifest"*|*"manifest unknown"*|*"not found"*) ;;
+            *) echo "Could not confirm that $IMAGE:$VERSION is absent; refusing"; exit 1 ;;
+          esac
 
       - name: Set up Java 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

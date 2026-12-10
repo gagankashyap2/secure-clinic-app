@@ -65,6 +65,8 @@ class ReleaseControlsTest {
                 .contains("\"Build, test, and scan image\" \"ZAP baseline scan\" \"CodeQL analysis\"");
         assertThat(run(RELEASE, "Refuse if the image tag already exists in GHCR"))
                 .contains("docker manifest inspect \"$IMAGE:$VERSION\"")
+                .contains("*\"manifest unknown\"*")
+                .contains("Could not confirm that $IMAGE:$VERSION is absent; refusing")
                 .contains("exit 1");
         assertThat(run(RELEASE, "Refuse unless the changelog has this version")).contains("exit 1");
 
