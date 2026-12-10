@@ -34,6 +34,9 @@ public enum AuditAction {
     USER_ROLE,
     AUDIT_VERIFY,
     AUDIT_REANCHOR,
+    /** An administrator's export of the log; written before any of it is sent. */
+    AUDIT_EXPORT,
+    REMINDER_LIST,
     /** A refused request that matches none of the above. */
     REQUEST
 }

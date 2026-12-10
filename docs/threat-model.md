@@ -47,6 +47,11 @@ Clinical notes, prescriptions and attachments; user identities and roles; consen
 | Elevation of privilege | Admin reads clinical data | Normal endpoints deny admins; break-glass is separate, reasoned and audited | 5 |
 | Elevation of privilege | Admin grants themselves the doctor role | Audit role changes; a clinical read still needs patient consent | 2, 5 |
 | Elevation of privilege | Container escape or misuse | Non-root container, minimal runtime image, image scanning | 1 |
+| Information disclosure | Reminder shows another user's appointment, or more than its time | Caller id taken from the token only; own accepted bookings only; response is the booking id, start and end; admins refused and the refusal recorded | 8 |
+| Information disclosure | Audit export leaks text, or goes to a non-admin | Admin role rule with the refusal recorded; fixed columns of ids, codes and hashes, never reasons, names, clinical text or request paths | 8 |
+| Tampering | Spreadsheet formula in an exported cell | A cell starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'`; quotes, commas and line breaks are escaped | 8 |
+| Denial of service | Huge audit export | Range of at most 31 days and 5000 entries; more is refused with 422, never cut short | 8 |
+| Repudiation | Audit export taken without a trace | The `AUDIT_EXPORT` entry is committed and anchored before any data is sent; if that fails the answer is 503 with no data | 8 |
 
 ## Accepted risks (portfolio scope)
 - Whoever controls the host controls the environment-supplied key. A real deployment needs a KMS or Vault.
@@ -77,3 +82,5 @@ Clinical notes, prescriptions and attachments; user identities and roles; consen
 - A signed-in user who sends or reads files very slowly can occupy two of the four file slots; two such users together can occupy all of them, so that others, emergency reads included, get 503.
 - Containers on the app's default network (Keycloak, database), on the object_store network (the object store) and on the monitoring network can read the app's metrics and health without a password, and the monitoring network reaches Prometheus without one.
 - An internal Docker network has no published ports, but on a Linux Docker host it is still a bridge that processes on that host can reach by container address: they can reach the object store (which still needs a secret), Prometheus and the management port.
+- An exported audit file holds ids, roles, actions and times of every entry in its range. Once sent it is outside the app's control; the export entry records who took it and when, not where it went.
+- Reminders are worked out on request and nothing is sent. A patient or doctor who does not ask is not reminded.

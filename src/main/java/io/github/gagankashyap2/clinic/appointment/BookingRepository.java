@@ -46,4 +46,21 @@ interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     long countByPatientIdAndStatusInAndSlotEndsAtAfter(UUID patientId, Collection<Booking.Status> statuses,
             Instant now);
+
+    /** Only the caller's own accepted bookings that start within the window. */
+    @EntityGraph(attributePaths = "slot")
+    @Query("""
+            select b from Booking b
+            where b.patientId = :patientId and b.status = ACCEPTED
+              and b.slot.startsAt > :from and b.slot.startsAt <= :to
+            order by b.slot.startsAt, b.id""")
+    List<Booking> remindersOfPatient(UUID patientId, Instant from, Instant to);
+
+    @EntityGraph(attributePaths = "slot")
+    @Query("""
+            select b from Booking b
+            where b.slot.doctorId = :doctorId and b.status = ACCEPTED
+              and b.slot.startsAt > :from and b.slot.startsAt <= :to
+            order by b.slot.startsAt, b.id""")
+    List<Booking> remindersOfDoctor(UUID doctorId, Instant from, Instant to);
 }

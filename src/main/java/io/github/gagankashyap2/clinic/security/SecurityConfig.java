@@ -103,7 +103,11 @@ class SecurityConfig {
                         .hasRole(Role.PATIENT.name())
                         .requestMatchers(HttpMethod.POST, "/api/admin/patients/{patientId}/break-glass")
                         .hasRole(Role.ADMIN.name())
-                        .requestMatchers(HttpMethod.GET, "/api/admin/audit/verify").hasRole(Role.ADMIN.name())
+                        .requestMatchers(HttpMethod.GET, "/api/admin/audit/verify", "/api/admin/audit/export")
+                        .hasRole(Role.ADMIN.name())
+                        // Reminders of the caller's own accepted appointments.
+                        .requestMatchers(HttpMethod.GET, "/api/reminders")
+                        .hasAnyRole(Role.PATIENT.name(), Role.DOCTOR.name())
                         .anyRequest().denyAll())
                 // Every 401 and every 403 from these rules is recorded. The resource server's entry point also
                 // answers requests that carry no token.

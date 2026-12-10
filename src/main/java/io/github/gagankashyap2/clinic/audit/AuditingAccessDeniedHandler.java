@@ -59,6 +59,8 @@ public class AuditingAccessDeniedHandler implements AccessDeniedHandler {
             Route.of(HttpMethod.PUT, "/api/admin/users/{id}/enabled", AuditAction.USER_SET_ENABLED),
             Route.of(HttpMethod.PUT, "/api/admin/users/{id}/role", AuditAction.USER_ROLE),
             Route.of(HttpMethod.GET, "/api/admin/audit/verify", AuditAction.AUDIT_VERIFY),
+            Route.of(HttpMethod.GET, "/api/admin/audit/export", AuditAction.AUDIT_EXPORT),
+            Route.of(HttpMethod.GET, "/api/reminders", AuditAction.REMINDER_LIST),
             Route.of(HttpMethod.POST, "/api/slots", AuditAction.SLOT_PUBLISH),
             Route.of(HttpMethod.DELETE, "/api/slots/{id}", AuditAction.SLOT_REMOVE),
             Route.of(HttpMethod.GET, "/api/slots", AuditAction.SLOT_LIST),

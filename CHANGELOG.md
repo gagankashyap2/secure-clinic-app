@@ -3,6 +3,21 @@
 Release notes for each version. The release workflow copies the section of the tagged version into
 the GitHub release, so every release needs one.
 
+## [Unreleased] (planned for 1.1.0, not released)
+
+### Added
+- Appointment reminders: `GET /api/reminders?hours=` lists the caller's own accepted appointments that
+  start within 24 hours (at most 72) as id, start and end. Patients and doctors only; computed on
+  request, nothing is sent.
+- Audit export: `GET /api/admin/audit/export?from=&to=` gives an admin the audit log as CSV, with
+  previous hash and hash so the chain can be rechecked offline. At most 31 days and 5000 entries
+  (otherwise 422). Each export is itself an `AUDIT_EXPORT` entry, written before any data is sent; if it
+  cannot be written the answer is 503 with no data. Never exported: clinical text, reasons, names or
+  request paths. Cells that could run as spreadsheet formulas get a leading `'`.
+
+### Database
+- No migration. The schema is unchanged and v1.0.0 runs against it.
+
 ## [1.0.0]
 
 First release. All data is synthetic; the app is not for real patients.
