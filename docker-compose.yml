@@ -93,7 +93,7 @@ services:
   # Holds attachment ciphertext only. No published port, and a network that only the app and migrate share.
   # Read scripts/object-store.sh before changing how it starts.
   object-store:
-    image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
     entrypoint: ["/bin/sh", "/usr/local/bin/object-store.sh"]
     environment:
       OBJECT_STORE_SETUP_SECRET: ${OBJECT_STORE_SETUP_SECRET:?OBJECT_STORE_SETUP_SECRET must be set in .env}
